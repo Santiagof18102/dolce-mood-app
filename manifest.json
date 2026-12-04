@@ -1,0 +1,26 @@
+{
+  "name": "Dolce Mood - Inventario y Ventas",
+  "short_name": "Dolce Mood",
+  "description": "Control de inventario y ventas en tiempo real para Cuchareables y Arroz con Leche de Dolce Mood.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#38B6FF",
+  "theme_color": "#38B6FF",
+  "lang": "es-CO",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
