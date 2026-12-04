@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dolce-mood-pwa-v3';
+const CACHE_NAME = 'dolce-mood-pwa-v4';
 const APP_SHELL = [
   './',
   './index.html',
@@ -38,8 +38,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
-  // Nunca interceptar llamadas de datos de Firebase/Firestore ni Auth:
-  // Firestore maneja su propia cola offline en IndexedDB.
+  // Nunca interceptar tráfico de Firestore ni Firebase Auth
   if (
     url.hostname.includes('firestore.googleapis.com') ||
     url.hostname.includes('identitytoolkit.googleapis.com') ||
@@ -48,7 +47,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Archivos locales de la app: Network-first con fallback a caché para recibir mejoras rápido
+  // Archivos locales: Network-first con fallback a caché offline
   if (url.origin === self.location.origin) {
     event.respondWith(
       fetch(request)
@@ -64,7 +63,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Scripts del SDK de Firebase (gstatic) y Google Fonts: Cache-first para arranque offline
+  // SDK Firebase (gstatic) y Google Fonts: Cache-first para arranque offline
   if (
     url.hostname.includes('gstatic.com') ||
     url.hostname.includes('googleapis.com')

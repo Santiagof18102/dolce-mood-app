@@ -1,9 +1,4 @@
-import {
-  DolceMoodDB,
-  ARROZ_PRICE,
-  ARROZ_TOPPINGS,
-  ARROZ_SALSAS
-} from './db.js';
+import { DolceMoodDB } from './db.js';
 
 const db = new DolceMoodDB();
 
@@ -12,23 +7,17 @@ let activeTab = 'sell';
 let sellMode = 'feria'; // 'feria' | 'pedido'
 let ordersFilter = 'pending'; // 'pending' | 'delivered'
 let histScope = 'general'; // 'general' | 'feria' | 'normal'
-let histSelectedGroupId = 'ALL'; // 'ALL' o id de grupo
+let histSelectedGroupId = 'ALL';
 
-// Constructor de Arroz con Leche
-let selectedToppings = [];
-let selectedSalsas = [];
-let currentQty = 1;
-let currentUnitPrice = ARROZ_PRICE;
+// Checkout state
+let checkoutOrderStatus = 'pending';
+let selectedPayMethod = 'efectivo';
 
-// Estado de checkout
-let checkoutOrderStatus = 'pending'; // solo para 'pedido'
-let selectedPayMethod = 'efectivo'; // 'efectivo' | 'transferencia' | 'pendiente'
-
-// Estado de modal cobrar/entregar pedido pendiente
+// Collect payment modal state
 let collectTargetSaleId = null;
 let collectMode = 'deliver'; // 'deliver' | 'pay-only'
 
-// Carrito: [{ cartKey, name, size, price, qty, toppings, salsas }]
+// Carrito: [{ productId, flavor, name, size, price, qty }]
 let cart = [];
 
 // ---- Helpers ----
@@ -59,15 +48,18 @@ function getTodayDateISO() {
   return `${y}-${m}-${d}`;
 }
 
-function formatExtras(item) {
-  const parts = [];
-  if (item.toppings && item.toppings.length) parts.push(item.toppings.join(', '));
-  if (item.salsas && item.salsas.length) parts.push(item.salsas.join(', '));
-  return parts.join(' + ');
+function getCartQtyForProduct(productId) {
+  return cart
+    .filter((c) => c.productId === productId)
+    .reduce((sum, c) => sum + c.qty, 0);
 }
 
-function countCupsInSale(sale) {
+function countUnitsInSale(sale) {
   return (sale.items || []).reduce((s, it) => s + Number(it.qty || 0), 0);
+}
+
+function getTotalAvailableStock() {
+  return snapshot.inventory.reduce((s, p) => s + Math.max(0, Number(p.stock || 0)), 0);
 }
 
 function getActiveGroups() {
@@ -91,14 +83,14 @@ function computeRevenueMetrics(salesList) {
   let cash = 0;
   let transfer = 0;
   let unpaidTotal = 0;
-  let cupsPaidOrDelivered = 0;
-  let cupsPending = 0;
+  let unitsDelivered = 0;
+  let unitsPending = 0;
   let activeCount = 0;
 
   salesList.forEach((sale) => {
     if (sale.orderStatus === 'voided') return;
     activeCount += 1;
-    const cups = countCupsInSale(sale);
+    const units = countUnitsInSale(sale);
 
     if (sale.paymentStatus === 'paid') {
       if (sale.paymentMethod === 'efectivo') cash += sale.total;
@@ -107,8 +99,8 @@ function computeRevenueMetrics(salesList) {
       unpaidTotal += sale.total;
     }
 
-    if (sale.orderStatus === 'pending') cupsPending += cups;
-    else cupsPaidOrDelivered += cups;
+    if (sale.orderStatus === 'pending') unitsPending += units;
+    else unitsDelivered += units;
   });
 
   return {
@@ -116,11 +108,22 @@ function computeRevenueMetrics(salesList) {
     transfer,
     collected: cash + transfer,
     unpaidTotal,
-    cupsPaidOrDelivered,
-    cupsPending,
-    totalCups: cupsPaidOrDelivered + cupsPending,
+    unitsDelivered,
+    unitsPending,
+    totalUnits: unitsDelivered + unitsPending,
     activeCount
   };
+}
+
+function summarizePendingByFlavor(pendingSales) {
+  const counts = new Map();
+  pendingSales.forEach((sale) => {
+    (sale.items || []).forEach((it) => {
+      const label = `${it.flavor || it.name} ${it.size || ''}`.trim();
+      counts.set(label, (counts.get(label) || 0) + Number(it.qty || 0));
+    });
+  });
+  return Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
 }
 
 // ---- Renderizado General ----
@@ -145,7 +148,6 @@ function renderSyncStatus() {
 
   document.getElementById('localModeBanner').classList.toggle('hidden', snapshot.mode !== 'local');
 
-  // Badge de pedidos pendientes en la barra inferior
   const pendingCount = snapshot.sales.filter(
     (s) => s.saleType === 'pedido' && s.orderStatus === 'pending'
   ).length;
@@ -153,7 +155,6 @@ function renderSyncStatus() {
   navBadge.textContent = String(pendingCount);
   navBadge.classList.toggle('hidden', pendingCount === 0);
 
-  // Info en pestaña Ferias / BD
   document.getElementById('infoEngine').textContent =
     snapshot.mode === 'firebase' ? 'Firebase Firestore + IndexedDB' : 'IndexedDB Local';
   document.getElementById('infoUser').textContent =
@@ -170,7 +171,7 @@ function renderSyncStatus() {
   );
 }
 
-// ---- TAB 1: VENDER ----
+// ---- TAB 1: VENDER (CUCHAREABLES) ----
 function renderSellTab() {
   document.getElementById('modeFeriaBtn').classList.toggle('active', sellMode === 'feria');
   document.getElementById('modePedidoBtn').classList.toggle('active', sellMode === 'pedido');
@@ -178,6 +179,7 @@ function renderSellTab() {
   document.getElementById('normalModePill').classList.toggle('hidden', sellMode !== 'pedido');
 
   const kpiGrid = document.getElementById('sellKpiGrid');
+  const stockDisp = getTotalAvailableStock();
 
   if (sellMode === 'feria') {
     const activeGroups = getActiveGroups();
@@ -191,7 +193,7 @@ function renderSellTab() {
         <div class="kpi-card kpi-warn" style="grid-column:span 2;text-align:center;">
           <div class="kpi-label" style="justify-content:center;">🎪 Sin feria activa</div>
           <div style="font-size:0.82rem;font-weight:800;margin-top:4px;">
-            Toca <strong>+ Nueva</strong> arriba para crear un grupo de venta para tu feria.
+            Toca <strong>+ Nueva</strong> arriba para crear un grupo de venta · Stock disp: <strong>${stockDisp}</strong>
           </div>
         </div>
       `;
@@ -221,20 +223,19 @@ function renderSellTab() {
         </div>
         <div class="kpi-card kpi-total">
           <div>
-            <div class="kpi-label">💰 Total ${escapeHtml(selectedGroup.name)}</div>
-            <div class="kpi-sub">🍚 ${m.totalCups} ${m.totalCups === 1 ? 'vaso vendido' : 'vasos vendidos'} · ${m.activeCount} ventas</div>
+            <div class="kpi-label">💰 ${escapeHtml(selectedGroup.name)}</div>
+            <div class="kpi-sub">🍮 ${m.totalUnits} vendidos · 📦 ${stockDisp} en stock</div>
           </div>
           <div class="kpi-value">${fmtCOP(m.collected)}</div>
         </div>
       `;
     }
   } else {
-    // Modo Pedido Normal (sin grupo)
     const normalSales = snapshot.sales.filter(
       (s) => s.saleType === 'pedido' && s.orderStatus !== 'voided'
     );
     const pendingList = normalSales.filter((s) => s.orderStatus === 'pending');
-    const pendingCups = pendingList.reduce((acc, s) => acc + countCupsInSale(s), 0);
+    const pendingUnits = pendingList.reduce((acc, s) => acc + countUnitsInSale(s), 0);
     const pendingUnpaid = pendingList
       .filter((s) => s.paymentStatus !== 'paid')
       .reduce((acc, s) => acc + s.total, 0);
@@ -243,43 +244,94 @@ function renderSellTab() {
     kpiGrid.innerHTML = `
       <div class="kpi-card kpi-warn">
         <div class="kpi-label">⏳ Pedidos pend.</div>
-        <div class="kpi-value">${pendingList.length} <span style="font-size:0.82rem;">(${pendingCups} vasos)</span></div>
+        <div class="kpi-value">${pendingList.length} <span style="font-size:0.82rem;">(${pendingUnits} uds)</span></div>
         <div class="kpi-sub">Por cobrar: ${fmtCOP(pendingUnpaid)}</div>
       </div>
       <div class="kpi-card">
         <div class="kpi-label">💰 Cobrado normal</div>
         <div class="kpi-value">${fmtCOP(m.collected)}</div>
-        <div class="kpi-sub">🍚 ${m.cupsPaidOrDelivered} entregados</div>
+        <div class="kpi-sub">🍮 ${m.unitsDelivered} entregados</div>
       </div>
     `;
   }
 
-  renderArrozBuilder();
+  renderCuchareablesGrid();
 }
 
-function renderArrozBuilder() {
-  document.getElementById('arrozQtyVal').textContent = String(currentQty);
-  const subtotal = Math.max(0, Number(currentUnitPrice) || ARROZ_PRICE) * currentQty;
-  document.getElementById('btnAddArroz').textContent =
-    `+ Agregar ${currentQty} ${currentQty === 1 ? 'vaso' : 'vasos'} (${fmtCOP(subtotal)})`;
+function renderCuchareablesGrid() {
+  const container = document.getElementById('cuchareablesList');
+  const grouped = [];
+  const byFlavor = new Map();
 
-  const topWrap = document.getElementById('arrozToppingsWrap');
-  topWrap.innerHTML = ARROZ_TOPPINGS.map(
-    (t) => `
-      <button type="button" class="chip ${selectedToppings.includes(t) ? 'active' : ''}" data-topping="${escapeHtml(t)}">
-        ${escapeHtml(t)}
-      </button>
-    `
-  ).join('');
+  snapshot.inventory.forEach((item) => {
+    if (!byFlavor.has(item.flavor)) {
+      const entry = { flavor: item.flavor, accent: item.accent || '#A3E635', variants: [] };
+      byFlavor.set(item.flavor, entry);
+      grouped.push(entry);
+    }
+    byFlavor.get(item.flavor).variants.push(item);
+  });
 
-  const salsaWrap = document.getElementById('arrozSalsasWrap');
-  salsaWrap.innerHTML = ARROZ_SALSAS.map(
-    (s) => `
-      <button type="button" class="chip ${selectedSalsas.includes(s) ? 'active' : ''}" data-salsa="${escapeHtml(s)}">
-        ${escapeHtml(s)}
-      </button>
-    `
-  ).join('');
+  if (grouped.length === 0) {
+    container.innerHTML = `<div class="empty-state">Cargando sabores de cuchareables...</div>`;
+    return;
+  }
+
+  const isPedido = sellMode === 'pedido';
+
+  container.innerHTML = grouped
+    .map((group) => {
+      const buttonsHtml = group.variants
+        .map((v) => {
+          const inCart = getCartQtyForProduct(v.id);
+          const stockNum = Math.max(0, Number(v.stock || 0));
+          const remaining = Math.max(0, stockNum - inCart);
+
+          let badgeClass = '';
+          let badgeText = '';
+          let disabledAttr = '';
+
+          if (isPedido) {
+            // En Pedido Normal (bajo pedido) NO bloqueamos por stock 0
+            badgeClass = 'preorder';
+            badgeText = stockNum > 0 ? `Bajo pedido · Stock ${stockNum}` : 'Bajo pedido';
+          } else {
+            badgeClass = remaining === 0 ? 'out' : remaining <= 2 ? 'low' : '';
+            badgeText = remaining === 0 ? 'Agotado' : `${remaining} disp.`;
+            if (remaining <= 0) disabledAttr = 'disabled';
+          }
+
+          return `
+            <button
+              type="button"
+              class="size-btn ${inCart > 0 ? 'in-cart' : ''}"
+              data-add-cuch="${escapeHtml(v.id)}"
+              ${disabledAttr}
+            >
+              ${inCart > 0 ? `<span class="cart-badge">${inCart}</span>` : ''}
+              <div class="size-top">
+                <span>${escapeHtml(v.size)}</span>
+                <span class="size-price">${fmtCOP(v.price)}</span>
+              </div>
+              <span class="size-stock ${badgeClass}">${badgeText}</span>
+            </button>
+          `;
+        })
+        .join('');
+
+      return `
+        <article class="flavor-card">
+          <div class="flavor-head">
+            <div class="flavor-name-wrap">
+              <span class="flavor-dot" style="background:${escapeHtml(group.accent)}"></span>
+              <span class="flavor-name">${escapeHtml(group.flavor)}</span>
+            </div>
+          </div>
+          <div class="flavor-sizes">${buttonsHtml}</div>
+        </article>
+      `;
+    })
+    .join('');
 }
 
 function renderFloatingCart() {
@@ -293,7 +345,7 @@ function renderFloatingCart() {
   }
   bar.classList.remove('hidden');
   document.getElementById('cartCountText').textContent =
-    `${totalQty} ${totalQty === 1 ? 'vaso' : 'vasos'} · ${sellMode === 'feria' ? 'Feria' : 'Pedido normal'}`;
+    `${totalQty} ${totalQty === 1 ? 'cuchareable' : 'cuchareables'} · ${sellMode === 'feria' ? 'Feria' : 'Pedido normal'}`;
   document.getElementById('cartTotalText').textContent = fmtCOP(totalAmount);
   document.getElementById('btnOpenCheckout').textContent =
     sellMode === 'feria' ? 'Cobrar Feria →' : 'Guardar Pedido →';
@@ -309,7 +361,7 @@ function renderOrdersTab() {
   document.getElementById('ordersDeliveredBtn').classList.toggle('active', ordersFilter === 'delivered');
   document.getElementById('ordersPendingBtn').textContent = `⏳ Pendientes (${pendingSales.length})`;
 
-  const pendingCups = pendingSales.reduce((acc, s) => acc + countCupsInSale(s), 0);
+  const pendingUnits = pendingSales.reduce((acc, s) => acc + countUnitsInSale(s), 0);
   const unpaidAmt = pendingSales
     .filter((s) => s.paymentStatus !== 'paid')
     .reduce((acc, s) => acc + s.total, 0);
@@ -318,11 +370,14 @@ function renderOrdersTab() {
     .reduce((acc, s) => acc + s.total, 0);
 
   const summaryBox = document.getElementById('ordersSummaryBox');
+  const prepBox = document.getElementById('prepBreakdownBox');
+  const prepChips = document.getElementById('prepBreakdownChips');
+
   if (ordersFilter === 'pending') {
     summaryBox.innerHTML = `
       <div class="kpi-card kpi-warn">
-        <div class="kpi-label">🍚 Por preparar</div>
-        <div class="kpi-value">${pendingCups} ${pendingCups === 1 ? 'vaso' : 'vasos'}</div>
+        <div class="kpi-label">🍮 Por preparar</div>
+        <div class="kpi-value">${pendingUnits} ${pendingUnits === 1 ? 'unidad' : 'unidades'}</div>
         <div class="kpi-sub">${pendingSales.length} pedidos abiertos</div>
       </div>
       <div class="kpi-card">
@@ -331,6 +386,16 @@ function renderOrdersTab() {
         <div class="kpi-sub">Ya pagado: ${fmtCOP(prepaidAmt)}</div>
       </div>
     `;
+
+    const flavorTotals = summarizePendingByFlavor(pendingSales);
+    if (flavorTotals.length > 0) {
+      prepBox.classList.remove('hidden');
+      prepChips.innerHTML = flavorTotals
+        .map(([label, qty]) => `<span class="prep-chip">${qty}× ${escapeHtml(label)}</span>`)
+        .join('');
+    } else {
+      prepBox.classList.add('hidden');
+    }
     document.getElementById('btnCopyPrepList').classList.remove('hidden');
   } else {
     const m = computeRevenueMetrics(deliveredSales);
@@ -344,6 +409,7 @@ function renderOrdersTab() {
         <div class="kpi-value">${fmtCOP(m.transfer)}</div>
       </div>
     `;
+    prepBox.classList.add('hidden');
     document.getElementById('btnCopyPrepList').classList.add('hidden');
   }
 
@@ -359,20 +425,38 @@ function renderOrdersTab() {
     return;
   }
 
-  container.innerHTML = list.map((sale) => renderSaleCardHtml(sale, true)).join('');
+  container.innerHTML = list.map((sale) => renderSaleCardHtml(sale)).join('');
 }
 
-// ---- TAB 3: HISTORIAL (GENERAL / POR FERIA / SIN GRUPO) ----
+// ---- TAB 3: STOCK DE CUCHAREABLES ----
+function renderStockTab() {
+  const container = document.getElementById('stockManagerList');
+  container.innerHTML = snapshot.inventory
+    .map(
+      (item) => `
+      <div class="stock-row">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span class="flavor-dot" style="background:${escapeHtml(item.accent || '#A3E635')};flex-shrink:0;"></span>
+          <div>
+            <div style="font-weight:800;font-size:0.9rem;">${escapeHtml(item.flavor)} · ${escapeHtml(item.size)}</div>
+            <div style="font-size:0.73rem;color:#4B5563;font-weight:700;">${fmtCOP(item.price)}</div>
+          </div>
+        </div>
+        <div class="qty-controls">
+          <button type="button" class="qty-btn" data-stock-dec="${escapeHtml(item.id)}">−</button>
+          <input type="number" min="0" max="999" class="qty-input" value="${item.stock}" data-stock-input="${escapeHtml(item.id)}" />
+          <button type="button" class="qty-btn" data-stock-inc="${escapeHtml(item.id)}">+</button>
+        </div>
+      </div>
+    `
+    )
+    .join('');
+}
+
+// ---- TAB 4: HISTORIAL (GENERAL / POR FERIA / SIN GRUPO) ----
 function getHistoryFilteredSales() {
-  // En historial incluimos todas las ventas (y mostramos pendientes claramente si existen,
-  // aunque el dinero recaudado siempre suma únicamente lo que ya está pagado).
-  if (histScope === 'general') {
-    return snapshot.sales;
-  }
-  if (histScope === 'normal') {
-    return snapshot.sales.filter((s) => s.saleType === 'pedido');
-  }
-  // histScope === 'feria'
+  if (histScope === 'general') return snapshot.sales;
+  if (histScope === 'normal') return snapshot.sales.filter((s) => s.saleType === 'pedido');
   const feriaOnly = snapshot.sales.filter((s) => s.saleType === 'feria');
   if (histSelectedGroupId === 'ALL') return feriaOnly;
   return feriaOnly.filter((s) => s.groupId === histSelectedGroupId);
@@ -400,7 +484,6 @@ function renderHistoryTab() {
     ];
     sel.innerHTML = options.join('');
 
-    // Mostrar tarjetas resumen comparativas cuando se ven "Todas las ferias"
     if (histSelectedGroupId === 'ALL' && snapshot.groups.length > 0) {
       breakdownEl.classList.remove('hidden');
       breakdownEl.innerHTML =
@@ -415,7 +498,7 @@ function renderHistoryTab() {
               <div class="feria-summary-row" data-jump-group="${escapeHtml(g.id)}">
                 <div>
                   <div style="font-weight:800;font-size:0.9rem;">🎪 ${escapeHtml(g.name)}</div>
-                  <div class="sale-meta">${escapeHtml(g.dateLabel || '')} · 🍚 ${m.totalCups} vasos · ${m.activeCount} ventas</div>
+                  <div class="sale-meta">${escapeHtml(g.dateLabel || '')} · 🍮 ${m.totalUnits} uds · ${m.activeCount} ventas</div>
                 </div>
                 <div style="text-align:right;">
                   <div style="font-family:'Fredoka',sans-serif;font-size:1.05rem;color:var(--purple-dark);">${fmtCOP(m.collected)}</div>
@@ -457,7 +540,7 @@ function renderHistoryTab() {
     <div class="kpi-card kpi-total">
       <div>
         <div class="kpi-label">💰 ${escapeHtml(scopeTitle)}</div>
-        <div class="kpi-sub">🍚 ${m.totalCups} vasos · ${m.activeCount} ventas${m.unpaidTotal > 0 ? ` · 🔴 ${fmtCOP(m.unpaidTotal)} pend.` : ''}</div>
+        <div class="kpi-sub">🍮 ${m.totalUnits} cuchareables · ${m.activeCount} ventas${m.unpaidTotal > 0 ? ` · 🔴 ${fmtCOP(m.unpaidTotal)} pend.` : ''}</div>
       </div>
       <div class="kpi-value">${fmtCOP(m.collected)}</div>
     </div>
@@ -469,10 +552,10 @@ function renderHistoryTab() {
     return;
   }
 
-  container.innerHTML = list.map((sale) => renderSaleCardHtml(sale, false)).join('');
+  container.innerHTML = list.map((sale) => renderSaleCardHtml(sale)).join('');
 }
 
-function renderSaleCardHtml(sale, showOrderActions = false) {
+function renderSaleCardHtml(sale) {
   const isVoided = sale.orderStatus === 'voided';
   const isPending = sale.orderStatus === 'pending';
   const isPaid = sale.paymentStatus === 'paid';
@@ -490,21 +573,14 @@ function renderSaleCardHtml(sale, showOrderActions = false) {
       : `<span class="pill-badge badge-normal">📝 Sin grupo</span>`;
 
   let statusBadge = '';
-  if (isVoided) {
-    statusBadge = `<span class="pill-badge badge-voided">Anulada</span>`;
-  } else if (isPending) {
-    statusBadge = `<span class="pill-badge badge-pending">⏳ Pendiente</span>`;
-  }
+  if (isVoided) statusBadge = `<span class="pill-badge badge-voided">Anulada</span>`;
+  else if (isPending) statusBadge = `<span class="pill-badge badge-pending">⏳ Pendiente</span>`;
 
   let payBadge = '';
   if (!isVoided) {
-    if (!isPaid) {
-      payBadge = `<span class="pill-badge badge-unpaid">🔴 Por pagar</span>`;
-    } else if (sale.paymentMethod === 'efectivo') {
-      payBadge = `<span class="pill-badge badge-efectivo">💵 Efectivo</span>`;
-    } else {
-      payBadge = `<span class="pill-badge badge-transferencia">📲 Transferencia</span>`;
-    }
+    if (!isPaid) payBadge = `<span class="pill-badge badge-unpaid">🔴 Por pagar</span>`;
+    else if (sale.paymentMethod === 'efectivo') payBadge = `<span class="pill-badge badge-efectivo">💵 Efectivo</span>`;
+    else payBadge = `<span class="pill-badge badge-transferencia">📲 Transferencia</span>`;
   }
 
   const customerHtml =
@@ -518,12 +594,10 @@ function renderSaleCardHtml(sale, showOrderActions = false) {
       : '';
 
   const itemsHtml = (sale.items || [])
-    .map((it) => {
-      const extras = formatExtras(it);
-      return `<li>${it.qty}× ${escapeHtml(it.name)} (${escapeHtml(it.size)})${
-        extras ? ` — <em>${escapeHtml(extras)}</em>` : ''
-      } · ${fmtCOP(it.price * it.qty)}</li>`;
-    })
+    .map(
+      (it) =>
+        `<li>${it.qty}× ${escapeHtml(it.name)} (${escapeHtml(it.size)}) · ${fmtCOP(it.price * it.qty)}</li>`
+    )
     .join('');
 
   let actionsHtml = '';
@@ -566,7 +640,7 @@ function renderSaleCardHtml(sale, showOrderActions = false) {
   `;
 }
 
-// ---- TAB 4: GESTIÓN DE FERIAS / GRUPOS ----
+// ---- TAB 5: GESTIÓN DE FERIAS ----
 function renderGroupsManagerTab() {
   const container = document.getElementById('groupsManagerList');
   if (snapshot.groups.length === 0) {
@@ -602,7 +676,7 @@ function renderGroupsManagerTab() {
           </div>
 
           <div style="display:flex;justify-content:space-between;align-items:center;margin:8px 0;font-size:0.86rem;font-weight:800;">
-            <span>🍚 ${m.totalCups} vasos · ${m.activeCount} ventas</span>
+            <span>🍮 ${m.totalUnits} cuchareables · ${m.activeCount} ventas</span>
             <span style="font-family:'Fredoka',sans-serif;font-size:1.1rem;color:var(--purple-dark);">${fmtCOP(m.collected)}</span>
           </div>
 
@@ -640,7 +714,7 @@ function renderCheckoutModal() {
 
   const ctxEl = document.getElementById('checkoutContextBadge');
   if (isPedido) {
-    ctxEl.innerHTML = `<span class="pill-badge badge-normal">📝 Sin grupo · Venta bajo pedido</span>`;
+    ctxEl.innerHTML = `<span class="pill-badge badge-normal">📝 Sin grupo · Bajo pedido</span>`;
   } else {
     const grp = getSelectedActiveGroup();
     ctxEl.innerHTML = grp
@@ -648,10 +722,8 @@ function renderCheckoutModal() {
       : `<span class="pill-badge badge-unpaid">⚠️ Crea una feria primero</span>`;
   }
 
-  // Campos de pedido normal
   document.getElementById('pedidoExtraFields').classList.toggle('hidden', !isPedido);
 
-  // Opciones de pago: si es pedido pendiente permitimos "Por pagar"; si ya se entrega o es feria, solo Efectivo/Transferencia
   const allowUnpaid = isPedido && checkoutOrderStatus === 'pending';
   const unpaidBtn = document.getElementById('payOptUnpaid');
   const payGrid = document.getElementById('paySelectorGrid');
@@ -682,22 +754,21 @@ function renderCheckoutModal() {
   document.getElementById('btnConfirmSale').disabled = false;
 
   listEl.innerHTML = cart
-    .map((item, idx) => {
-      const extras = formatExtras(item);
-      return `
-        <div class="cart-line">
-          <div>
-            <div class="cart-line-info">${escapeHtml(item.name)} (${escapeHtml(item.size)})</div>
-            <div class="cart-line-sub">${extras ? escapeHtml(extras) + ' · ' : ''}${fmtCOP(item.price)} c/u</div>
-          </div>
-          <div class="qty-controls">
-            <button type="button" class="qty-btn" data-cart-dec="${idx}">−</button>
-            <strong style="min-width:22px;text-align:center;">${item.qty}</strong>
-            <button type="button" class="qty-btn" data-cart-inc="${idx}">+</button>
-          </div>
+    .map(
+      (item, idx) => `
+      <div class="cart-line">
+        <div>
+          <div class="cart-line-info">${escapeHtml(item.name)} (${escapeHtml(item.size)})</div>
+          <div class="cart-line-sub">${fmtCOP(item.price)} c/u</div>
         </div>
-      `;
-    })
+        <div class="qty-controls">
+          <button type="button" class="qty-btn" data-cart-dec="${idx}">−</button>
+          <strong style="min-width:22px;text-align:center;">${item.qty}</strong>
+          <button type="button" class="qty-btn" data-cart-inc="${idx}">+</button>
+        </div>
+      </div>
+    `
+    )
     .join('');
 }
 
@@ -705,6 +776,7 @@ function renderAll() {
   renderSyncStatus();
   renderSellTab();
   renderOrdersTab();
+  renderStockTab();
   renderHistoryTab();
   renderGroupsManagerTab();
   renderFloatingCart();
@@ -714,31 +786,36 @@ function renderAll() {
 }
 
 // ---- Lógica del Carrito ----
-function addItemsToCart(toppings, salsas, qty, unitPrice) {
-  const cleanTops = [...toppings].sort();
-  const cleanSalsas = [...salsas].sort();
-  const safePrice = Math.max(1000, Math.round(Number(unitPrice) || ARROZ_PRICE));
-  const safeQty = Math.max(1, parseInt(qty, 10) || 1);
-  const key = `arroz-12|${safePrice}|${cleanTops.join(',')}|${cleanSalsas.join(',')}`;
+function addCuchareableToCart(productId) {
+  const prod = snapshot.inventory.find((p) => p.id === productId);
+  if (!prod) return;
 
-  const existing = cart.find((c) => c.cartKey === key);
+  if (sellMode === 'feria') {
+    const inCart = getCartQtyForProduct(productId);
+    if (inCart >= Number(prod.stock || 0)) {
+      showToast('No hay más stock disponible de este sabor.');
+      return;
+    }
+  }
+
+  const existing = cart.find((c) => c.productId === productId);
   if (existing) {
-    existing.qty += safeQty;
+    existing.qty += 1;
   } else {
     cart.push({
-      cartKey: key,
-      name: 'Arroz con Leche',
-      size: '12 oz',
-      price: safePrice,
-      qty: safeQty,
-      toppings: cleanTops,
-      salsas: cleanSalsas
+      productId: prod.id,
+      flavor: prod.flavor,
+      name: `Cuchareable ${prod.flavor}`,
+      size: prod.size,
+      price: Number(prod.price),
+      qty: 1
     });
   }
+  renderCuchareablesGrid();
   renderFloatingCart();
 }
 
-// ---- Eventos de Navegación ----
+// ---- Navegación ----
 function switchTab(tabName) {
   activeTab = tabName;
   document.querySelectorAll('.nav-btn').forEach((b) =>
@@ -753,10 +830,26 @@ document.querySelectorAll('.nav-btn').forEach((btn) => {
   btn.addEventListener('click', () => switchTab(btn.dataset.tab));
 });
 
-// ---- Eventos Modo Venta (Feria vs Pedido Normal) ----
+// ---- Eventos Modo Venta ----
 document.querySelectorAll('[data-sell-mode]').forEach((btn) => {
   btn.addEventListener('click', () => {
     sellMode = btn.dataset.sellMode;
+    // Si pasa de Pedido Normal a Feria con items que exceden el stock, ajustar suavemente
+    if (sellMode === 'feria' && cart.length > 0) {
+      let trimmed = false;
+      cart = cart
+        .map((it) => {
+          const prod = snapshot.inventory.find((p) => p.id === it.productId);
+          const maxStock = prod ? Math.max(0, Number(prod.stock || 0)) : 0;
+          if (it.qty > maxStock) {
+            trimmed = true;
+            return { ...it, qty: maxStock };
+          }
+          return it;
+        })
+        .filter((it) => it.qty > 0);
+      if (trimmed) showToast('Carrito ajustado al stock disponible para feria');
+    }
     renderSellTab();
     renderFloatingCart();
   });
@@ -770,68 +863,14 @@ document.getElementById('activeGroupSelect').addEventListener('change', async (e
   }
 });
 
-// ---- Eventos Constructor Arroz con Leche ----
-document.getElementById('arrozPriceInput').addEventListener('input', (e) => {
-  currentUnitPrice = Math.max(0, parseInt(e.target.value, 10) || 0);
-  renderArrozBuilder();
-});
-document.getElementById('btnQtyDec').addEventListener('click', () => {
-  currentQty = Math.max(1, currentQty - 1);
-  renderArrozBuilder();
-});
-document.getElementById('btnQtyInc').addEventListener('click', () => {
-  currentQty = Math.min(99, currentQty + 1);
-  renderArrozBuilder();
+// Delegación Cuchareables
+document.getElementById('cuchareablesList').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-add-cuch]');
+  if (!btn || btn.disabled) return;
+  addCuchareableToCart(btn.dataset.addCuch);
 });
 
-document.getElementById('arrozToppingsWrap').addEventListener('click', (e) => {
-  const btn = e.target.closest('[data-topping]');
-  if (!btn) return;
-  const val = btn.dataset.topping;
-  if (selectedToppings.includes(val)) {
-    selectedToppings = selectedToppings.filter((t) => t !== val);
-  } else {
-    selectedToppings.push(val);
-  }
-  renderArrozBuilder();
-});
-
-document.getElementById('arrozSalsasWrap').addEventListener('click', (e) => {
-  const btn = e.target.closest('[data-salsa]');
-  if (!btn) return;
-  const val = btn.dataset.salsa;
-  if (selectedSalsas.includes(val)) {
-    selectedSalsas = selectedSalsas.filter((s) => s !== val);
-  } else {
-    selectedSalsas.push(val);
-  }
-  renderArrozBuilder();
-});
-
-document.getElementById('btnClearToppings').addEventListener('click', () => {
-  selectedToppings = [];
-  renderArrozBuilder();
-});
-document.getElementById('btnClearSalsas').addEventListener('click', () => {
-  selectedSalsas = [];
-  renderArrozBuilder();
-});
-
-document.getElementById('btnAddArroz').addEventListener('click', () => {
-  addItemsToCart(selectedToppings, selectedSalsas, currentQty, currentUnitPrice || ARROZ_PRICE);
-  showToast(`🍚 +${currentQty} agregado al pedido`);
-  currentQty = 1;
-  selectedToppings = [];
-  selectedSalsas = [];
-  renderArrozBuilder();
-});
-
-document.getElementById('btnQuickAddClassic').addEventListener('click', () => {
-  addItemsToCart([], [], 1, ARROZ_PRICE);
-  showToast('⚡ +1 Arroz con leche clásico agregado');
-});
-
-// ---- Eventos Modal Checkout ----
+// ---- Modal Checkout ----
 const checkoutModal = document.getElementById('checkoutModal');
 
 document.getElementById('btnOpenCheckout').addEventListener('click', () => {
@@ -843,6 +882,7 @@ document.getElementById('btnOpenCheckout').addEventListener('click', () => {
   if (sellMode === 'pedido') {
     checkoutOrderStatus = 'pending';
     selectedPayMethod = 'pendiente';
+    document.getElementById('checkoutDeductStock').checked = false;
   } else {
     checkoutOrderStatus = 'delivered';
     selectedPayMethod = 'efectivo';
@@ -886,21 +926,31 @@ document.getElementById('checkoutItemsList').addEventListener('click', (e) => {
       cart[idx].qty -= 1;
       if (cart[idx].qty <= 0) cart.splice(idx, 1);
       renderCheckoutModal();
+      renderCuchareablesGrid();
       renderFloatingCart();
     }
   } else if (inc) {
     const idx = Number(inc.dataset.cartInc);
-    if (cart[idx]) {
-      cart[idx].qty += 1;
-      renderCheckoutModal();
-      renderFloatingCart();
+    const item = cart[idx];
+    if (!item) return;
+    if (sellMode === 'feria') {
+      const prod = snapshot.inventory.find((p) => p.id === item.productId);
+      if (prod && getCartQtyForProduct(item.productId) >= Number(prod.stock || 0)) {
+        showToast('Llegaste al stock máximo disponible.');
+        return;
+      }
     }
+    item.qty += 1;
+    renderCheckoutModal();
+    renderCuchareablesGrid();
+    renderFloatingCart();
   }
 });
 
 document.getElementById('btnClearCart').addEventListener('click', () => {
   cart = [];
   checkoutModal.classList.add('hidden');
+  renderCuchareablesGrid();
   renderFloatingCart();
 });
 
@@ -916,6 +966,7 @@ document.getElementById('btnConfirmSale').addEventListener('click', async () => 
 
   const customerName = isFeria ? '' : document.getElementById('checkoutCustomer').value;
   const deliveryInfo = isFeria ? '' : document.getElementById('checkoutDelivery').value;
+  const deductStock = isFeria ? true : document.getElementById('checkoutDeductStock').checked;
   const note = document.getElementById('checkoutNote').value;
   const itemsCopy = [...cart];
 
@@ -940,7 +991,8 @@ document.getElementById('btnConfirmSale').addEventListener('click', async () => 
     paymentMethod,
     customerName,
     deliveryInfo,
-    note
+    note,
+    deductStock
   });
 
   if (orderStatus === 'pending') {
@@ -952,7 +1004,66 @@ document.getElementById('btnConfirmSale').addEventListener('click', async () => 
   }
 });
 
-// ---- Eventos Modal Crear / Editar Feria ----
+// ---- Stock Manager ----
+const stockEl = document.getElementById('stockManagerList');
+stockEl.addEventListener('click', async (e) => {
+  const dec = e.target.closest('[data-stock-dec]');
+  const inc = e.target.closest('[data-stock-inc]');
+  if (dec) await db.adjustStock(dec.dataset.stockDec, -1);
+  if (inc) await db.adjustStock(inc.dataset.stockInc, +1);
+});
+stockEl.addEventListener('change', async (e) => {
+  const inp = e.target.closest('[data-stock-input]');
+  if (!inp) return;
+  await db.setStock(inp.dataset.stockInput, inp.value);
+  showToast('📦 Stock actualizado');
+});
+
+document.getElementById('btnResetInitialStock').addEventListener('click', async () => {
+  if (!confirm('¿Restablecer los 5 sabores base al lote inicial (36 cuchareables)?')) return;
+  await db.resetInitialStock();
+  showToast('📦 Lote base (36) cargado');
+});
+
+document.getElementById('btnZeroStock').addEventListener('click', async () => {
+  if (!confirm('¿Poner el stock de todos los sabores en 0 para empezar a contar un lote nuevo?')) return;
+  await db.zeroAllStock();
+  showToast('🧹 Stock puesto en 0');
+});
+
+// Modal Nuevo Sabor
+const flavorModal = document.getElementById('flavorModal');
+document.getElementById('btnOpenNewFlavorModal').addEventListener('click', () => {
+  document.getElementById('flavorForm').reset();
+  flavorModal.classList.remove('hidden');
+  setTimeout(() => document.getElementById('newFlavorName').focus(), 80);
+});
+document.getElementById('btnCloseFlavorModal').addEventListener('click', () => {
+  flavorModal.classList.add('hidden');
+});
+flavorModal.addEventListener('click', (e) => {
+  if (e.target === flavorModal) flavorModal.classList.add('hidden');
+});
+
+document.getElementById('flavorForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const flavor = document.getElementById('newFlavorName').value.trim();
+  const price6 = Number(document.getElementById('newFlavorPrice6').value || 0);
+  const stock6 = Number(document.getElementById('newFlavorStock6').value || 0);
+  const price12 = Number(document.getElementById('newFlavorPrice12').value || 0);
+  const stock12 = Number(document.getElementById('newFlavorStock12').value || 0);
+  if (!flavor) return;
+
+  try {
+    await db.addFlavor({ flavor, price6, price12, stock6, stock12 });
+    flavorModal.classList.add('hidden');
+    showToast(`🍮 Sabor "${flavor}" agregado`);
+  } catch (err) {
+    alert(err.message || err);
+  }
+});
+
+// ---- Modal Crear / Editar Feria ----
 const groupModal = document.getElementById('groupModal');
 
 function openGroupModal(groupToEdit = null) {
@@ -997,12 +1108,12 @@ document.getElementById('groupForm').addEventListener('submit', async (e) => {
   }
 });
 
-// ---- Eventos Modal Cobrar / Entregar Pedido Pendiente ----
+// ---- Modal Cobrar / Entregar Pedido Pendiente ----
 const collectPayModal = document.getElementById('collectPayModal');
 
 function openCollectPayModal(sale, mode) {
   collectTargetSaleId = sale.id;
-  collectMode = mode; // 'deliver' | 'pay-only'
+  collectMode = mode;
   document.getElementById('collectPayTitle').textContent =
     mode === 'deliver' ? 'Entregar y cobrar pedido' : 'Registrar pago anticipado';
   document.getElementById('collectPayDesc').textContent =
@@ -1033,7 +1144,7 @@ async function finalizeCollectPay(method) {
 document.getElementById('btnCollectCash').addEventListener('click', () => finalizeCollectPay('efectivo'));
 document.getElementById('btnCollectTransfer').addEventListener('click', () => finalizeCollectPay('transferencia'));
 
-// ---- Delegación de acciones en tarjetas de Pedidos e Historial ----
+// ---- Acciones en tarjetas de Pedidos e Historial ----
 async function handleSaleCardAction(e) {
   const deliverBtn = e.target.closest('[data-deliver-sale]');
   if (deliverBtn) {
@@ -1060,17 +1171,18 @@ async function handleSaleCardAction(e) {
   if (voidBtn) {
     const sale = snapshot.sales.find((s) => s.id === voidBtn.dataset.voidSale);
     if (!sale) return;
+    const stockNote = sale.stockDeducted ? ' y devolver los cuchareables al stock' : '';
     const label = sale.orderStatus === 'pending' ? 'cancelar este pedido pendiente' : 'anular esta venta';
-    if (!confirm(`¿Seguro que deseas ${label} de ${fmtCOP(sale.total)}?`)) return;
+    if (!confirm(`¿Seguro que deseas ${label} de ${fmtCOP(sale.total)}${stockNote}?`)) return;
     await db.voidSale(sale);
-    showToast('↩️ Registro anulado');
+    showToast(sale.stockDeducted ? '↩️ Anulada y stock restaurado' : '↩️ Registro anulado');
   }
 }
 
 document.getElementById('ordersList').addEventListener('click', handleSaleCardAction);
 document.getElementById('salesHistoryList').addEventListener('click', handleSaleCardAction);
 
-// Filtros Tab Pedidos
+// ---- Filtros Pedidos & Copiar lista de preparación ----
 document.getElementById('ordersPendingBtn').addEventListener('click', () => {
   ordersFilter = 'pending';
   renderOrdersTab();
@@ -1088,15 +1200,16 @@ document.getElementById('btnCopyPrepList').addEventListener('click', async () =>
     showToast('No hay pedidos pendientes para copiar');
     return;
   }
-  const totalCups = pendingSales.reduce((acc, s) => acc + countCupsInSale(s), 0);
-  const lines = pendingSales.map((s, idx) => {
+  const totalUnits = pendingSales.reduce((acc, s) => acc + countUnitsInSale(s), 0);
+  const flavorSummary = summarizePendingByFlavor(pendingSales).map(
+    ([label, qty]) => `• ${qty}× ${label}`
+  );
+
+  const orderLines = pendingSales.map((s, idx) => {
     const who = s.customerName || `Pedido #${idx + 1}`;
     const pay = s.paymentStatus === 'paid' ? `Pagado (${s.paymentMethod})` : `Por pagar ${fmtCOP(s.total)}`;
     const itemsTxt = (s.items || [])
-      .map((it) => {
-        const ex = formatExtras(it);
-        return `   • ${it.qty}× Arroz 12oz${ex ? ` (${ex})` : ''}`;
-      })
+      .map((it) => `   • ${it.qty}× ${it.flavor || it.name} ${it.size}`)
       .join('\n');
     const deliv = s.deliveryInfo ? `\n   📍 ${s.deliveryInfo}` : '';
     const note = s.note ? `\n   📝 ${s.note}` : '';
@@ -1104,10 +1217,14 @@ document.getElementById('btnCopyPrepList').addEventListener('click', async () =>
   });
 
   const text = [
-    `🍚 *PEDIDOS PENDIENTES DOLCE MOOD*`,
-    `Total: *${pendingSales.length} pedidos (${totalCups} vasos)*`,
+    `🍮 *PEDIDOS PENDIENTES DOLCE MOOD*`,
+    `Total: *${pendingSales.length} pedidos (${totalUnits} cuchareables)*`,
     ``,
-    ...lines
+    `🥣 *Resumen para preparar:*`,
+    ...flavorSummary,
+    ``,
+    `📋 *Detalle por cliente:*`,
+    ...orderLines
   ].join('\n');
 
   try {
@@ -1118,7 +1235,7 @@ document.getElementById('btnCopyPrepList').addEventListener('click', async () =>
   }
 });
 
-// ---- Filtros Tab Historial ----
+// ---- Filtros Historial & Resumen WhatsApp ----
 document.querySelectorAll('[data-hist-scope]').forEach((btn) => {
   btn.addEventListener('click', () => {
     histScope = btn.dataset.histScope;
@@ -1158,23 +1275,30 @@ document.getElementById('btnCopyWhatsapp').addEventListener('click', async () =>
         (s) => s.saleType === 'feria' && s.groupId === g.id && s.orderStatus !== 'voided'
       );
       const gm = computeRevenueMetrics(gs);
-      extraLines.push(`• ${g.name}: ${fmtCOP(gm.collected)} (${gm.totalCups} vasos)`);
+      extraLines.push(`• ${g.name}: ${fmtCOP(gm.collected)} (${gm.totalUnits} uds)`);
     });
     const normSales = snapshot.sales.filter(
       (s) => s.saleType === 'pedido' && s.orderStatus !== 'voided'
     );
     const nm = computeRevenueMetrics(normSales);
-    extraLines.push(`• Sin grupo (Pedidos): ${fmtCOP(nm.collected)} (${nm.totalCups} vasos)`);
+    extraLines.push(`• Sin grupo (Pedidos): ${fmtCOP(nm.collected)} (${nm.totalUnits} uds)`);
   }
 
+  const stockLines = snapshot.inventory.map(
+    (p) => `• ${p.flavor} ${p.size}: ${p.stock} disp.`
+  );
+
   const summary = [
-    `🍚 *RESUMEN DOLCE MOOD — ${title}*`,
+    `🍮 *RESUMEN DOLCE MOOD — ${title}*`,
     `💵 Efectivo: *${fmtCOP(m.cash)}*`,
     `📲 Transferencia: *${fmtCOP(m.transfer)}*`,
     `💰 *TOTAL RECAUDADO: ${fmtCOP(m.collected)}*`,
     ...(m.unpaidTotal > 0 ? [`🔴 Pendiente por cobrar: ${fmtCOP(m.unpaidTotal)}`] : []),
-    `📦 Vasos vendidos: *${m.totalCups}* (${m.activeCount} ventas)`,
-    ...extraLines
+    `📦 Cuchareables vendidos: *${m.totalUnits}* (${m.activeCount} ventas)`,
+    ...extraLines,
+    ``,
+    `📦 *Stock restante:*`,
+    ...stockLines
   ].join('\n');
 
   try {
@@ -1259,7 +1383,7 @@ document.getElementById('btnShareJson').addEventListener('click', async () => {
     try {
       await navigator.share({
         title: 'Respaldo Dolce Mood',
-        text: 'Copia de seguridad de ferias y pedidos de Dolce Mood',
+        text: 'Copia de seguridad de cuchareables, ferias y pedidos de Dolce Mood',
         files: [file]
       });
       return;

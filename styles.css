@@ -173,7 +173,7 @@ html, body {
   font-family: 'Nunito', sans-serif;
   font-size: 0.68rem;
   font-weight: 800;
-  opacity: 0.8;
+  opacity: 0.82;
 }
 .mode-btn.active {
   background: var(--purple);
@@ -256,9 +256,7 @@ html, body {
   align-items: center;
   padding: 11px 14px;
 }
-.kpi-card.kpi-warn {
-  background: #FEF3C7;
-}
+.kpi-card.kpi-warn { background: #FEF3C7; }
 .kpi-label {
   font-size: 0.7rem;
   font-weight: 800;
@@ -275,7 +273,7 @@ html, body {
   margin-top: 2px;
 }
 .kpi-total .kpi-value { font-size: 1.42rem; margin-top: 0; }
-.kpi-sub { font-size: 0.72rem; font-weight: 800; opacity: 0.85; }
+.kpi-sub { font-size: 0.72rem; font-weight: 800; opacity: 0.86; }
 
 /* Section pill */
 .section-pill {
@@ -298,112 +296,193 @@ html, body {
   text-transform: uppercase;
 }
 
-/* Arroz con Leche Builder Card */
-.arroz-card {
+/* Tarjetas de sabores de Cuchareables */
+.flavor-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.flavor-card {
   background: var(--white);
   border: 2.5px solid var(--ink);
-  border-radius: 20px;
+  border-radius: 18px;
   box-shadow: var(--shadow-sm);
-  padding: 13px;
+  padding: 10px 11px;
 }
-.arroz-top-row {
+.flavor-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  margin-bottom: 8px;
+}
+.flavor-name-wrap {
+  display: flex;
+  align-items: center;
   gap: 8px;
-  margin-bottom: 10px;
 }
-.arroz-title {
-  font-family: 'Fredoka', sans-serif;
-  font-size: 1.12rem;
+.flavor-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid var(--ink);
+}
+.flavor-name {
+  font-family: 'Fredoka', 'Nunito', sans-serif;
+  font-size: 1.06rem;
   font-weight: 700;
 }
-.arroz-sub {
-  font-size: 0.75rem;
-  font-weight: 700;
-  color: #4B5563;
-}
-.price-qty-bar {
+.flavor-sizes {
   display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 10px;
-  align-items: center;
-  background: var(--lavender-soft);
-  border: 2px solid var(--ink);
-  border-radius: 14px;
-  padding: 8px 10px;
-  margin-bottom: 10px;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
 }
-.price-box {
+.size-btn {
+  position: relative;
   display: flex;
-  align-items: center;
-  gap: 6px;
-  font-weight: 800;
-  font-size: 0.82rem;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 66px;
+  padding: 9px 10px;
+  background: var(--lavender-soft);
+  border: 2.5px solid var(--ink);
+  border-radius: 14px;
+  box-shadow: 0 3px 0 var(--ink);
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+  color: var(--ink);
+  transition: transform 0.08s ease, box-shadow 0.08s ease, background 0.15s;
 }
-.price-input {
-  width: 92px;
-  height: 36px;
-  border-radius: 10px;
-  border: 2px solid var(--ink);
-  background: var(--white);
-  padding: 0 8px;
-  font-family: 'Fredoka', sans-serif;
-  font-size: 0.98rem;
-  font-weight: 700;
-  color: var(--purple-dark);
+.size-btn:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--ink);
 }
-.chip-group-header {
+.size-btn.in-cart {
+  background: #DDD6FE;
+  border-color: var(--purple-dark);
+}
+.size-btn:disabled {
+  opacity: 0.45;
+  background: #E5E7EB;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+.size-top {
+  width: 100%;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin: 10px 0 6px;
-}
-.chip-group-label {
-  font-size: 0.72rem;
   font-weight: 800;
-  text-transform: uppercase;
+  font-size: 0.88rem;
+}
+.size-price {
+  font-family: 'Fredoka', sans-serif;
   color: var(--purple-dark);
+  font-size: 0.92rem;
 }
-.link-clear {
-  background: none;
-  border: none;
-  padding: 0;
-  font-family: inherit;
-  font-size: 0.74rem;
+.size-stock {
+  font-size: 0.73rem;
   font-weight: 800;
-  color: #6B7280;
-  text-decoration: underline;
-  cursor: pointer;
+  margin-top: 4px;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--white);
+  border: 1.5px solid var(--ink);
 }
-.chips-wrap {
+.size-stock.low { background: #FEF08A; }
+.size-stock.out { background: #FECACA; color: #991B1B; }
+.size-stock.preorder { background: #FFEDD5; color: #9A3412; }
+
+.cart-badge {
+  position: absolute;
+  top: -8px;
+  right: -6px;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--coral);
+  color: var(--white);
+  border: 2px solid var(--ink);
+  font-family: 'Fredoka', sans-serif;
+  font-size: 0.82rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Resumen de sabores a preparar (Pedidos Pendientes) */
+.prep-box {
+  background: #FFFBEB;
+  border: 2.5px solid var(--ink);
+  border-radius: 16px;
+  box-shadow: var(--shadow-sm);
+  padding: 11px 12px;
+  margin-bottom: 10px;
+}
+.prep-title {
+  font-size: 0.74rem;
+  font-weight: 900;
+  text-transform: uppercase;
+  color: #92400E;
+  margin-bottom: 7px;
+}
+.prep-chips {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
-.chip {
-  padding: 7px 11px;
+.prep-chip {
+  background: var(--white);
+  border: 1.5px solid var(--ink);
   border-radius: var(--radius-pill);
-  border: 2px solid var(--ink);
-  background: var(--lavender-soft);
-  font-family: inherit;
-  font-size: 0.8rem;
+  padding: 4px 9px;
+  font-size: 0.77rem;
   font-weight: 800;
-  color: var(--ink);
-  cursor: pointer;
-  transition: transform 0.06s ease;
-}
-.chip:active { transform: scale(0.96); }
-.chip.active {
-  background: var(--purple);
-  color: var(--white);
 }
 
-.arroz-actions {
-  display: grid;
-  grid-template-columns: 1fr;
+/* Gestión de Stock */
+.stock-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
-  margin-top: 14px;
+  padding: 9px 10px;
+  background: var(--white);
+  border: 2px solid var(--ink);
+  border-radius: 14px;
+  margin-bottom: 8px;
+}
+.qty-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.qty-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 2px solid var(--ink);
+  background: var(--lavender-soft);
+  font-size: 1.1rem;
+  font-weight: 800;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.qty-input {
+  width: 52px;
+  height: 34px;
+  border-radius: 10px;
+  border: 2px solid var(--ink);
+  text-align: center;
+  font-family: 'Fredoka', sans-serif;
+  font-size: 0.98rem;
+  font-weight: 700;
 }
 
 /* Botones */
@@ -443,33 +522,6 @@ html, body {
   border-radius: 11px;
 }
 
-/* Steppers */
-.qty-controls {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.qty-btn {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  border: 2px solid var(--ink);
-  background: var(--white);
-  font-size: 1.1rem;
-  font-weight: 800;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.qty-val {
-  min-width: 24px;
-  text-align: center;
-  font-family: 'Fredoka', sans-serif;
-  font-size: 1.05rem;
-  font-weight: 700;
-}
-
 /* Barra flotante de carrito */
 .floating-cart {
   position: fixed;
@@ -494,7 +546,7 @@ html, body {
 .cart-summary-text { font-size: 0.78rem; opacity: 0.85; font-weight: 700; }
 .cart-summary-total { font-family: 'Fredoka', sans-serif; font-size: 1.2rem; font-weight: 700; }
 
-/* Bottom nav iOS */
+/* Bottom nav iOS (5 pestañas) */
 .bottom-nav {
   position: fixed;
   left: 50%;
@@ -507,10 +559,10 @@ html, body {
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border-top: 3px solid var(--ink);
-  padding: 6px 8px calc(var(--safe-bottom) + 6px);
+  padding: 6px 6px calc(var(--safe-bottom) + 6px);
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 4px;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 3px;
 }
 .nav-btn {
   position: relative;
@@ -519,17 +571,17 @@ html, body {
   align-items: center;
   justify-content: center;
   gap: 2px;
-  padding: 6px 4px;
-  border-radius: 12px;
+  padding: 6px 2px;
+  border-radius: 11px;
   border: 2px solid transparent;
   background: transparent;
   font-family: inherit;
-  font-size: 0.7rem;
+  font-size: 0.66rem;
   font-weight: 800;
   color: #4B5563;
   cursor: pointer;
 }
-.nav-btn .nav-ico { font-size: 1.2rem; line-height: 1; }
+.nav-btn .nav-ico { font-size: 1.15rem; line-height: 1; }
 .nav-btn.active {
   background: var(--lavender);
   border-color: var(--ink);
@@ -537,17 +589,17 @@ html, body {
 }
 .nav-badge {
   position: absolute;
-  top: 2px;
-  right: 12px;
-  min-width: 19px;
-  height: 19px;
-  padding: 0 5px;
+  top: 1px;
+  right: 6px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
   border-radius: 999px;
   background: #EF4444;
   color: #FFFFFF;
   border: 1.5px solid var(--ink);
   font-family: 'Fredoka', sans-serif;
-  font-size: 0.7rem;
+  font-size: 0.68rem;
   font-weight: 700;
   display: flex;
   align-items: center;
@@ -566,9 +618,7 @@ html, body {
   padding: 4px;
   margin-bottom: 10px;
 }
-.segmented.cols-3 {
-  grid-template-columns: repeat(3, 1fr);
-}
+.segmented.cols-3 { grid-template-columns: repeat(3, 1fr); }
 .seg-btn {
   border: none;
   border-radius: 10px;
@@ -580,12 +630,9 @@ html, body {
   color: #4B5563;
   cursor: pointer;
 }
-.seg-btn.active {
-  background: var(--purple);
-  color: var(--white);
-}
+.seg-btn.active { background: var(--purple); color: var(--white); }
 
-/* Cards de Pedidos / Ventas / Ferias */
+/* Cards */
 .sale-card, .group-card, .info-card {
   background: var(--white);
   border: 2.5px solid var(--ink);
@@ -604,11 +651,7 @@ html, body {
   gap: 8px;
   margin-bottom: 6px;
 }
-.badges-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
+.badges-row { display: flex; flex-wrap: wrap; gap: 5px; }
 .pill-badge {
   display: inline-flex;
   align-items: center;
@@ -639,24 +682,9 @@ html, body {
   font-size: 0.82rem;
   font-weight: 800;
 }
-.customer-sub {
-  font-size: 0.74rem;
-  font-weight: 700;
-  color: #4B5563;
-  margin-top: 2px;
-}
-
-.sale-items-list {
-  margin: 6px 0;
-  padding-left: 17px;
-  font-size: 0.84rem;
-  font-weight: 700;
-}
-.sale-meta {
-  font-size: 0.73rem;
-  color: #4B5563;
-  font-weight: 700;
-}
+.customer-sub { font-size: 0.74rem; font-weight: 700; color: #4B5563; margin-top: 2px; }
+.sale-items-list { margin: 6px 0; padding-left: 17px; font-size: 0.84rem; font-weight: 700; }
+.sale-meta { font-size: 0.73rem; color: #4B5563; font-weight: 700; }
 .sale-footer {
   display: flex;
   flex-wrap: wrap;
@@ -667,13 +695,8 @@ html, body {
   padding-top: 8px;
   border-top: 1.5px dashed #CBD5E1;
 }
-.card-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
+.card-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 
-/* Resumen comparativo de ferias */
 .feria-summary-row {
   display: flex;
   justify-content: space-between;
@@ -699,6 +722,25 @@ html, body {
 }
 .info-row:last-child { border-bottom: none; }
 .stack-actions { display: flex; flex-direction: column; gap: 8px; }
+
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  background: var(--white);
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  padding: 9px 11px;
+  margin: 6px 0 10px;
+  font-size: 0.82rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+.check-row input {
+  width: 19px;
+  height: 19px;
+  accent-color: var(--purple);
+}
 
 /* Modales */
 .modal-backdrop {
@@ -733,15 +775,20 @@ html, body {
   justify-content: space-between;
   align-items: center;
 }
+.chip-group-label {
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  color: var(--purple-dark);
+  margin: 6px 0 4px;
+}
 .pay-selector {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 8px;
-  margin: 8px 0 10px;
+  margin: 6px 0 10px;
 }
-.pay-selector.cols-3 {
-  grid-template-columns: repeat(3, 1fr);
-}
+.pay-selector.cols-3 { grid-template-columns: repeat(3, 1fr); }
 .pay-option {
   padding: 10px 6px;
   border-radius: 14px;
@@ -758,10 +805,7 @@ html, body {
   gap: 3px;
   text-align: center;
 }
-.pay-option.active {
-  background: var(--purple);
-  color: var(--white);
-}
+.pay-option.active { background: var(--purple); color: var(--white); }
 .field-input {
   width: 100%;
   min-height: 42px;
@@ -774,6 +818,11 @@ html, body {
   font-weight: 700;
   color: var(--ink);
   margin-bottom: 9px;
+}
+.two-col {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
 }
 .cart-line {
   display: flex;
