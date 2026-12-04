@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dolce-mood-pwa-v1';
+const CACHE_NAME = 'dolce-mood-pwa-v3';
 const APP_SHELL = [
   './',
   './index.html',
@@ -48,21 +48,18 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Archivos locales de la app: Cache-first con actualización en segundo plano
+  // Archivos locales de la app: Network-first con fallback a caché para recibir mejoras rápido
   if (url.origin === self.location.origin) {
     event.respondWith(
-      caches.match(request).then((cached) => {
-        const networkFetch = fetch(request)
-          .then((response) => {
-            if (response && response.status === 200) {
-              const copy = response.clone();
-              caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-            }
-            return response;
-          })
-          .catch(() => cached);
-        return cached || networkFetch;
-      })
+      fetch(request)
+        .then((response) => {
+          if (response && response.status === 200) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        })
+        .catch(() => caches.match(request))
     );
     return;
   }

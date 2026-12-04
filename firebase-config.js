@@ -12,10 +12,9 @@ export const firebaseConfig = {
   measurementId: "G-GT4W7V1KFB"
 };
 
-// Opcional: cambia los correos (en minúsculas) para ver el nombre corto en cada venta
 export const SELLER_NAMES = {
-  "tu_correo@gmail.com": "Vendedor 1",
-  "correo_pareja@gmail.com": "Vendedor 2"
+  "santybasecs97@gmail.com": "Santiago",
+  "adrianaaa1703@gmail.com": "Adriana"
 };
 
 export function isFirebaseConfigured() {

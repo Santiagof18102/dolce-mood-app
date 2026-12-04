@@ -16,35 +16,79 @@ export const ARROZ_TOPPINGS = [
 ];
 export const ARROZ_SALSAS = ['Arequipe', 'Leche condensada'];
 
-export const INITIAL_INVENTORY = [
-  { id: 'limon-6',     flavor: 'Limón',    size: '6 oz',  price: 7000,  stock: 6, initialStock: 6, accent: '#A3E635', order: 1 },
-  { id: 'limon-12',    flavor: 'Limón',    size: '12 oz', price: 12000, stock: 3, initialStock: 3, accent: '#A3E635', order: 2 },
-  { id: 'pistacho-6',  flavor: 'Pistacho', size: '6 oz',  price: 7000,  stock: 5, initialStock: 5, accent: '#6EE7B7', order: 3 },
-  { id: 'pistacho-12', flavor: 'Pistacho', size: '12 oz', price: 12000, stock: 1, initialStock: 1, accent: '#6EE7B7', order: 4 },
-  { id: 'maracuya-6',  flavor: 'Maracuyá', size: '6 oz',  price: 7000,  stock: 5, initialStock: 5, accent: '#FACC15', order: 5 },
-  { id: 'maracuya-12', flavor: 'Maracuyá', size: '12 oz', price: 12000, stock: 2, initialStock: 2, accent: '#FACC15', order: 6 },
-  { id: 'klim-6',      flavor: 'Klim',     size: '6 oz',  price: 7000,  stock: 5, initialStock: 5, accent: '#FDE68A', order: 7 },
-  { id: 'klim-12',     flavor: 'Klim',     size: '12 oz', price: 12000, stock: 2, initialStock: 2, accent: '#FDE68A', order: 8 },
-  { id: 'cafe-6',      flavor: 'Café',     size: '6 oz',  price: 7000,  stock: 5, initialStock: 5, accent: '#D6A175', order: 9 },
-  { id: 'cafe-12',     flavor: 'Café',     size: '12 oz', price: 12000, stock: 2, initialStock: 2, accent: '#D6A175', order: 10 }
-];
-
-function getTodayKey() {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}-T1`;
-}
-
 function makeId(prefix = 'id') {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
+function getTodayDateISO() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+// Normaliza ventas nuevas y cualquier venta previa guardada en versiones anteriores
+export function normalizeSale(raw) {
+  if (!raw) return null;
+  const orderStatus =
+    raw.orderStatus || (raw.status === 'voided' ? 'voided' : 'delivered');
+  const paymentMethod = raw.paymentMethod || 'efectivo';
+  const paymentStatus =
+    raw.paymentStatus || (paymentMethod === 'pendiente' ? 'unpaid' : 'paid');
+  const saleType = raw.saleType || (raw.groupId ? 'feria' : 'pedido');
+
+  const items = (raw.items || []).map((it) => {
+    const toppings = Array.isArray(it.toppings)
+      ? it.toppings
+      : it.topping
+      ? [it.topping]
+      : [];
+    const salsas = Array.isArray(it.salsas)
+      ? it.salsas
+      : it.salsa
+      ? [it.salsa]
+      : [];
+    return {
+      type: it.type || 'arroz',
+      name: it.name || 'Arroz con Leche',
+      size: it.size || '12 oz',
+      price: Number(it.price || ARROZ_PRICE),
+      qty: Number(it.qty || 1),
+      toppings,
+      salsas
+    };
+  });
+
+  return {
+    id: raw.id,
+    saleType, // 'feria' | 'pedido'
+    groupId: raw.groupId || null,
+    groupName: raw.groupName || null,
+    items,
+    total: Number(raw.total || 0),
+    customerName: raw.customerName || '',
+    deliveryInfo: raw.deliveryInfo || '',
+    note: raw.note || '',
+    orderStatus, // 'pending' | 'delivered' | 'voided'
+    paymentStatus, // 'paid' | 'unpaid'
+    paymentMethod, // 'efectivo' | 'transferencia' | 'pendiente'
+    sellerEmail: raw.sellerEmail || 'local',
+    sellerName: raw.sellerName || 'Local',
+    createdAtMs: Number(raw.createdAtMs || Date.parse(raw.createdAtISO || '') || Date.now()),
+    createdAtISO: raw.createdAtISO || new Date().toISOString(),
+    deliveredAtMs: raw.deliveredAtMs || null,
+    deliveredBy: raw.deliveredBy || null,
+    paidAtMs: raw.paidAtMs || null,
+    voidedAtMs: raw.voidedAtMs || null,
+    voidedBy: raw.voidedBy || null
+  };
+}
+
 // =========================================================================
-// MOTOR LOCAL: IndexedDB nativo (funciona sin configurar Firebase)
+// MOTOR LOCAL: IndexedDB nativo (respaldo si no hay Firebase configurado)
 // =========================================================================
-const IDB_NAME = 'DolceMoodLocalDB';
+const IDB_NAME = 'DolceMoodLocalDB_v3';
 const IDB_VERSION = 1;
 
 function openLocalIDB() {
@@ -52,9 +96,6 @@ function openLocalIDB() {
     const req = indexedDB.open(IDB_NAME, IDB_VERSION);
     req.onupgradeneeded = (e) => {
       const db = e.target.result;
-      if (!db.objectStoreNames.contains('inventory')) {
-        db.createObjectStore('inventory', { keyPath: 'id' });
-      }
       if (!db.objectStoreNames.contains('sales')) {
         db.createObjectStore('sales', { keyPath: 'id' });
       }
@@ -86,6 +127,15 @@ function idbPutMany(db, storeName, items) {
   });
 }
 
+function idbDelete(db, storeName, key) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readwrite');
+    tx.objectStore(storeName).delete(key);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
 function idbClearAndPut(db, storeName, items) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(storeName, 'readwrite');
@@ -103,7 +153,7 @@ function idbClearAndPut(db, storeName, items) {
 export class DolceMoodDB {
   constructor() {
     this.mode = isFirebaseConfigured() ? 'firebase' : 'local';
-    this.fb = null; // módulos cargados dinámicamente de Firebase v11
+    this.fb = null;
     this.app = null;
     this.auth = null;
     this.firestore = null;
@@ -112,9 +162,9 @@ export class DolceMoodDB {
     this.unsubs = [];
 
     this.state = {
-      inventory: [],
       sales: [],
-      meta: { id: 'config', currentDayKey: getTodayKey(), businessName: 'Dolce Mood' },
+      groups: [],
+      config: { id: 'config', docType: 'config', activeGroupId: null, businessName: 'Dolce Mood' },
       syncStatus: this.mode === 'firebase' ? 'connecting' : 'local',
       hasPendingWrites: false,
       lastUpdated: null
@@ -133,9 +183,12 @@ export class DolceMoodDB {
     return {
       mode: this.mode,
       user: this.user,
-      inventory: [...this.state.inventory].sort((a, b) => (a.order || 99) - (b.order || 99)),
-      sales: [...this.state.sales].sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0)),
-      meta: { ...this.state.meta },
+      sales: [...this.state.sales]
+        .map(normalizeSale)
+        .filter(Boolean)
+        .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0)),
+      groups: [...this.state.groups].sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0)),
+      config: { ...this.state.config },
       syncStatus: this.state.syncStatus,
       hasPendingWrites: this.state.hasPendingWrites,
       lastUpdated: this.state.lastUpdated
@@ -151,14 +204,12 @@ export class DolceMoodDB {
   async initAuth(onAuthChange) {
     if (this.mode === 'local') {
       this.localDb = await openLocalIDB();
-      await this.seedLocalIfEmpty();
       await this.reloadLocalState();
       this.user = { email: 'modo.local@dolcemood', displayName: 'Local (IndexedDB)' };
       onAuthChange(this.user);
       return;
     }
 
-    // Carga dinámica de Firebase v11 (ESM) — queda cacheada por sw.js para arranque offline
     const [appMod, authMod, fsMod] = await Promise.all([
       import('https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js'),
       import('https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js'),
@@ -171,11 +222,8 @@ export class DolceMoodDB {
 
     try {
       await this.fb.setPersistence(this.auth, this.fb.browserLocalPersistence);
-    } catch (_) {
-      // Fallback automático del navegador si restringe persistencia
-    }
+    } catch (_) {}
 
-    // Firestore con caché offline persistente en IndexedDB
     try {
       this.firestore = this.fb.initializeFirestore(this.app, {
         localCache: this.fb.persistentLocalCache({
@@ -223,36 +271,13 @@ export class DolceMoodDB {
   }
 
   async startFirestoreSync() {
-    const { collection, doc, onSnapshot, getDocs, setDoc, writeBatch } = this.fb;
+    const { collection, onSnapshot } = this.fb;
 
-    // Verificar si hace falta sembrar inventario inicial (solo la primera vez que se conecta)
-    try {
-      const invSnap = await getDocs(collection(this.firestore, 'inventory'));
-      if (invSnap.empty) {
-        const batch = writeBatch(this.firestore);
-        INITIAL_INVENTORY.forEach((item) => {
-          batch.set(doc(this.firestore, 'inventory', item.id), {
-            ...item,
-            updatedAt: Date.now()
-          });
-        });
-        batch.set(
-          doc(this.firestore, 'meta', 'config'),
-          { id: 'config', currentDayKey: getTodayKey(), businessName: 'Dolce Mood', initializedAt: Date.now() },
-          { merge: true }
-        );
-        await batch.commit();
-      }
-    } catch (err) {
-      // Si está offline al primer arranque, los listeners leerán la caché local
-      console.warn('Seed check deferred:', err?.message || err);
-    }
-
-    let pendingInv = false;
     let pendingSales = false;
+    let pendingMeta = false;
 
     const updateSyncBadge = (fromCache) => {
-      this.state.hasPendingWrites = pendingInv || pendingSales;
+      this.state.hasPendingWrites = pendingSales || pendingMeta;
       if (!navigator.onLine) {
         this.state.syncStatus = 'offline';
       } else if (this.state.hasPendingWrites) {
@@ -263,26 +288,6 @@ export class DolceMoodDB {
         this.state.syncStatus = 'synced';
       }
     };
-
-    const unsubInv = onSnapshot(
-      collection(this.firestore, 'inventory'),
-      { includeMetadataChanges: true },
-      (snapshot) => {
-        pendingInv = snapshot.metadata.hasPendingWrites;
-        const list = [];
-        snapshot.forEach((d) => list.push({ id: d.id, ...d.data() }));
-        if (list.length > 0) {
-          this.state.inventory = list;
-        }
-        updateSyncBadge(snapshot.metadata.fromCache);
-        this.emit();
-      },
-      (err) => {
-        console.error('Firestore inventory error:', err);
-        this.state.syncStatus = 'error';
-        this.emit();
-      }
-    );
 
     const unsubSales = onSnapshot(
       collection(this.firestore, 'sales'),
@@ -302,274 +307,296 @@ export class DolceMoodDB {
       }
     );
 
+    // Colección `meta`: guarda tanto `config` como los grupos de venta (`grp_...`)
+    // Así funciona de inmediato con las reglas de Firestore ya publicadas.
     const unsubMeta = onSnapshot(
-      doc(this.firestore, 'meta', 'config'),
+      collection(this.firestore, 'meta'),
       { includeMetadataChanges: true },
-      async (snap) => {
-        if (snap.exists()) {
-          this.state.meta = { id: 'config', ...snap.data() };
-        } else {
-          const defMeta = { id: 'config', currentDayKey: getTodayKey(), businessName: 'Dolce Mood' };
-          this.state.meta = defMeta;
-          try {
-            await setDoc(doc(this.firestore, 'meta', 'config'), defMeta, { merge: true });
-          } catch (_) {}
-        }
+      (snapshot) => {
+        pendingMeta = snapshot.metadata.hasPendingWrites;
+        const groups = [];
+        let cfg = { id: 'config', docType: 'config', activeGroupId: null, businessName: 'Dolce Mood' };
+        snapshot.forEach((d) => {
+          const data = { id: d.id, ...d.data() };
+          if (d.id === 'config') {
+            cfg = { ...cfg, ...data };
+          } else if (data.docType === 'group' || d.id.startsWith('grp_')) {
+            groups.push({
+              id: d.id,
+              docType: 'group',
+              name: data.name || 'Feria sin nombre',
+              dateLabel: data.dateLabel || '',
+              notes: data.notes || '',
+              status: data.status || 'active',
+              createdAtMs: Number(data.createdAtMs || 0),
+              createdBy: data.createdBy || 'Local'
+            });
+          }
+        });
+        this.state.config = cfg;
+        this.state.groups = groups;
+        updateSyncBadge(snapshot.metadata.fromCache);
+        this.emit();
+      },
+      (err) => {
+        console.error('Firestore meta error:', err);
+        this.state.syncStatus = 'error';
         this.emit();
       }
     );
 
-    this.unsubs.push(unsubInv, unsubSales, unsubMeta);
+    this.unsubs.push(unsubSales, unsubMeta);
   }
 
   // ---- Operaciones Local IndexedDB ----
-  async seedLocalIfEmpty() {
-    const inv = await idbGetAll(this.localDb, 'inventory');
-    if (inv.length === 0) {
-      await idbPutMany(
-        this.localDb,
-        'inventory',
-        INITIAL_INVENTORY.map((i) => ({ ...i, updatedAt: Date.now() }))
-      );
-    }
-    const meta = await idbGetAll(this.localDb, 'meta');
-    if (meta.length === 0) {
-      await idbPutMany(this.localDb, 'meta', [
-        { id: 'config', currentDayKey: getTodayKey(), businessName: 'Dolce Mood', initializedAt: Date.now() }
-      ]);
-    }
-  }
-
   async reloadLocalState() {
-    const [inventory, sales, metaArr] = await Promise.all([
-      idbGetAll(this.localDb, 'inventory'),
+    const [sales, metaDocs] = await Promise.all([
       idbGetAll(this.localDb, 'sales'),
       idbGetAll(this.localDb, 'meta')
     ]);
-    this.state.inventory = inventory;
     this.state.sales = sales;
-    if (metaArr[0]) this.state.meta = metaArr[0];
+    const groups = [];
+    let cfg = { id: 'config', docType: 'config', activeGroupId: null, businessName: 'Dolce Mood' };
+    metaDocs.forEach((doc) => {
+      if (doc.id === 'config') cfg = { ...cfg, ...doc };
+      else if (doc.docType === 'group' || String(doc.id).startsWith('grp_')) groups.push(doc);
+    });
+    this.state.config = cfg;
+    this.state.groups = groups;
     this.state.syncStatus = 'local';
     this.emit();
   }
 
-  // ---- ACCIONES DE NEGOCIO (Atómicas y compatibles con modo Offline) ----
-  async recordSale({ items, paymentMethod, note }) {
+  // ---- GESTIÓN DE GRUPOS DE VENTA (FERIAS) ----
+  async createGroup({ name, dateLabel, notes }) {
+    const cleanName = String(name || '').trim();
+    if (!cleanName) throw new Error('Escribe un nombre para el grupo o feria.');
+
+    const now = Date.now();
+    const id = makeId('grp');
+    const groupDoc = {
+      id,
+      docType: 'group',
+      name: cleanName,
+      dateLabel: (dateLabel || getTodayDateISO()).trim(),
+      notes: (notes || '').trim(),
+      status: 'active',
+      createdAtMs: now,
+      createdBy: this.user?.displayName || 'Local'
+    };
+
+    const nextConfig = {
+      ...this.state.config,
+      id: 'config',
+      docType: 'config',
+      activeGroupId: id,
+      updatedAt: now
+    };
+
+    if (this.mode === 'firebase') {
+      const { writeBatch, doc } = this.fb;
+      const batch = writeBatch(this.firestore);
+      batch.set(doc(this.firestore, 'meta', id), groupDoc);
+      batch.set(doc(this.firestore, 'meta', 'config'), nextConfig, { merge: true });
+      batch.commit().catch((err) => console.error('Create group error:', err));
+      return groupDoc;
+    }
+
+    await idbPutMany(this.localDb, 'meta', [groupDoc, nextConfig]);
+    await this.reloadLocalState();
+    return groupDoc;
+  }
+
+  async updateGroup(groupId, patch) {
+    const existing = this.state.groups.find((g) => g.id === groupId);
+    if (!existing) return;
+    const updated = {
+      ...existing,
+      ...patch,
+      updatedAt: Date.now()
+    };
+
+    if (this.mode === 'firebase') {
+      const { doc, setDoc } = this.fb;
+      setDoc(doc(this.firestore, 'meta', groupId), updated, { merge: true }).catch((err) =>
+        console.error('Update group error:', err)
+      );
+      return;
+    }
+
+    await idbPutMany(this.localDb, 'meta', [updated]);
+    await this.reloadLocalState();
+  }
+
+  async deleteGroup(groupId) {
+    if (this.mode === 'firebase') {
+      const { doc, deleteDoc } = this.fb;
+      deleteDoc(doc(this.firestore, 'meta', groupId)).catch((err) =>
+        console.error('Delete group error:', err)
+      );
+      if (this.state.config.activeGroupId === groupId) {
+        await this.setActiveGroup(null);
+      }
+      return;
+    }
+
+    await idbDelete(this.localDb, 'meta', groupId);
+    if (this.state.config.activeGroupId === groupId) {
+      await this.setActiveGroup(null);
+    }
+    await this.reloadLocalState();
+  }
+
+  async setActiveGroup(groupId) {
+    const nextConfig = {
+      ...this.state.config,
+      id: 'config',
+      docType: 'config',
+      activeGroupId: groupId || null,
+      updatedAt: Date.now()
+    };
+
+    if (this.mode === 'firebase') {
+      const { doc, setDoc } = this.fb;
+      setDoc(doc(this.firestore, 'meta', 'config'), nextConfig, { merge: true }).catch((err) =>
+        console.error('Set active group error:', err)
+      );
+      return;
+    }
+
+    await idbPutMany(this.localDb, 'meta', [nextConfig]);
+    await this.reloadLocalState();
+  }
+
+  // ---- GESTIÓN DE VENTAS Y PEDIDOS PENDIENTES ----
+  async recordSale({
+    saleType, // 'feria' | 'pedido'
+    groupId = null,
+    groupName = null,
+    items,
+    orderStatus = 'delivered', // 'pending' | 'delivered'
+    paymentStatus = 'paid', // 'paid' | 'unpaid'
+    paymentMethod = 'efectivo', // 'efectivo' | 'transferencia' | 'pendiente'
+    customerName = '',
+    deliveryInfo = '',
+    note = ''
+  }) {
     const now = Date.now();
     const saleId = makeId('sale');
-    const total = items.reduce((sum, it) => sum + it.price * it.qty, 0);
+    const total = items.reduce((sum, it) => sum + Number(it.price) * Number(it.qty), 0);
 
     const saleDoc = {
       id: saleId,
+      saleType,
+      groupId: saleType === 'feria' ? groupId : null,
+      groupName: saleType === 'feria' ? groupName : null,
       items: items.map((it) => ({
-        type: it.type, // 'cuchareable' | 'arroz'
-        productId: it.productId,
-        name: it.name,
-        size: it.size,
-        price: it.price,
-        qty: it.qty,
-        topping: it.topping || null,
-        salsa: it.salsa || null
+        type: 'arroz',
+        name: it.name || 'Arroz con Leche',
+        size: it.size || '12 oz',
+        price: Number(it.price),
+        qty: Number(it.qty),
+        toppings: Array.isArray(it.toppings) ? it.toppings : [],
+        salsas: Array.isArray(it.salsas) ? it.salsas : []
       })),
       total,
-      paymentMethod, // 'efectivo' | 'transferencia'
-      note: (note || '').trim(),
+      customerName: String(customerName || '').trim(),
+      deliveryInfo: String(deliveryInfo || '').trim(),
+      note: String(note || '').trim(),
+      orderStatus,
+      status: orderStatus === 'voided' ? 'voided' : 'active',
+      paymentStatus,
+      paymentMethod: paymentStatus === 'unpaid' ? 'pendiente' : paymentMethod,
       sellerEmail: this.user?.email || 'local',
       sellerName: this.user?.displayName || 'Local',
-      status: 'active',
-      dayKey: this.state.meta.currentDayKey || getTodayKey(),
       createdAtMs: now,
-      createdAtISO: new Date(now).toISOString()
+      createdAtISO: new Date(now).toISOString(),
+      deliveredAtMs: orderStatus === 'delivered' ? now : null,
+      deliveredBy: orderStatus === 'delivered' ? this.user?.displayName || 'Local' : null,
+      paidAtMs: paymentStatus === 'paid' ? now : null
     };
 
-    // Agrupar descuentos por productId para cuchareables
-    const stockDeductions = {};
-    items.forEach((it) => {
-      if (it.type === 'cuchareable') {
-        stockDeductions[it.productId] = (stockDeductions[it.productId] || 0) + it.qty;
-      }
-    });
-
     if (this.mode === 'firebase') {
-      const { writeBatch, doc, increment } = this.fb;
-      const batch = writeBatch(this.firestore);
-
-      batch.set(doc(this.firestore, 'sales', saleId), saleDoc);
-      Object.entries(stockDeductions).forEach(([prodId, qty]) => {
-        batch.update(doc(this.firestore, 'inventory', prodId), {
-          stock: increment(-qty),
-          updatedAt: now
-        });
-      });
-
-      // writeBatch funciona tanto online como 100% offline con caché IndexedDB
-      batch.commit().catch((err) => console.error('Batch sale sync error:', err));
+      const { doc, setDoc } = this.fb;
+      setDoc(doc(this.firestore, 'sales', saleId), saleDoc).catch((err) =>
+        console.error('Record sale error:', err)
+      );
       return saleDoc;
     }
 
-    // Modo Local IndexedDB
-    const updatedInv = this.state.inventory.map((prod) => {
-      const dec = stockDeductions[prod.id] || 0;
-      if (!dec) return prod;
-      return { ...prod, stock: Math.max(0, prod.stock - dec), updatedAt: now };
-    });
-    await idbPutMany(this.localDb, 'inventory', updatedInv);
     await idbPutMany(this.localDb, 'sales', [saleDoc]);
     await this.reloadLocalState();
     return saleDoc;
   }
 
-  async voidSale(sale) {
-    if (!sale || sale.status === 'voided') return;
+  async deliverOrder(sale, paymentMethodIfUnpaid = null) {
+    if (!sale || sale.orderStatus === 'voided') return;
     const now = Date.now();
-    const stockRestores = {};
-    (sale.items || []).forEach((it) => {
-      if (it.type === 'cuchareable') {
-        stockRestores[it.productId] = (stockRestores[it.productId] || 0) + it.qty;
-      }
-    });
+    const patch = {
+      orderStatus: 'delivered',
+      deliveredAtMs: now,
+      deliveredBy: this.user?.displayName || 'Local'
+    };
+
+    if (sale.paymentStatus !== 'paid') {
+      patch.paymentStatus = 'paid';
+      patch.paymentMethod = paymentMethodIfUnpaid || 'efectivo';
+      patch.paidAtMs = now;
+    }
 
     if (this.mode === 'firebase') {
-      const { writeBatch, doc, increment } = this.fb;
-      const batch = writeBatch(this.firestore);
-      batch.update(doc(this.firestore, 'sales', sale.id), {
-        status: 'voided',
-        voidedAtMs: now,
-        voidedBy: this.user?.displayName || 'Usuario'
-      });
-      Object.entries(stockRestores).forEach(([prodId, qty]) => {
-        batch.update(doc(this.firestore, 'inventory', prodId), {
-          stock: increment(qty),
-          updatedAt: now
-        });
-      });
-      batch.commit().catch((err) => console.error('Batch void sync error:', err));
+      const { doc, updateDoc } = this.fb;
+      updateDoc(doc(this.firestore, 'sales', sale.id), patch).catch((err) =>
+        console.error('Deliver order error:', err)
+      );
       return;
     }
 
-    const updatedInv = this.state.inventory.map((prod) => {
-      const inc = stockRestores[prod.id] || 0;
-      if (!inc) return prod;
-      return { ...prod, stock: prod.stock + inc, updatedAt: now };
-    });
-    const updatedSale = {
-      ...sale,
+    await idbPutMany(this.localDb, 'sales', [{ ...sale, ...patch }]);
+    await this.reloadLocalState();
+  }
+
+  async markOrderPaid(sale, paymentMethod) {
+    if (!sale || sale.orderStatus === 'voided') return;
+    const now = Date.now();
+    const patch = {
+      paymentStatus: 'paid',
+      paymentMethod: paymentMethod || 'transferencia',
+      paidAtMs: now
+    };
+
+    if (this.mode === 'firebase') {
+      const { doc, updateDoc } = this.fb;
+      updateDoc(doc(this.firestore, 'sales', sale.id), patch).catch((err) =>
+        console.error('Mark paid error:', err)
+      );
+      return;
+    }
+
+    await idbPutMany(this.localDb, 'sales', [{ ...sale, ...patch }]);
+    await this.reloadLocalState();
+  }
+
+  async voidSale(sale) {
+    if (!sale || sale.orderStatus === 'voided') return;
+    const now = Date.now();
+    const patch = {
+      orderStatus: 'voided',
       status: 'voided',
       voidedAtMs: now,
       voidedBy: this.user?.displayName || 'Local'
     };
-    await idbPutMany(this.localDb, 'inventory', updatedInv);
-    await idbPutMany(this.localDb, 'sales', [updatedSale]);
-    await this.reloadLocalState();
-  }
-
-  async adjustStock(productId, delta) {
-    const prod = this.state.inventory.find((p) => p.id === productId);
-    if (!prod) return;
-    const nextStock = Math.max(0, prod.stock + delta);
-    const actualDelta = nextStock - prod.stock;
-    if (actualDelta === 0) return;
-
-    const now = Date.now();
-    if (this.mode === 'firebase') {
-      const { doc, updateDoc, increment } = this.fb;
-      updateDoc(doc(this.firestore, 'inventory', productId), {
-        stock: increment(actualDelta),
-        updatedAt: now
-      }).catch((err) => console.error('Adjust stock error:', err));
-      return;
-    }
-
-    await idbPutMany(this.localDb, 'inventory', [{ ...prod, stock: nextStock, updatedAt: now }]);
-    await this.reloadLocalState();
-  }
-
-  async setStock(productId, exactValue) {
-    const prod = this.state.inventory.find((p) => p.id === productId);
-    if (!prod) return;
-    const safeVal = Math.max(0, parseInt(exactValue, 10) || 0);
-    const now = Date.now();
 
     if (this.mode === 'firebase') {
       const { doc, updateDoc } = this.fb;
-      updateDoc(doc(this.firestore, 'inventory', productId), {
-        stock: safeVal,
-        updatedAt: now
-      }).catch((err) => console.error('Set stock error:', err));
-      return;
-    }
-
-    await idbPutMany(this.localDb, 'inventory', [{ ...prod, stock: safeVal, updatedAt: now }]);
-    await this.reloadLocalState();
-  }
-
-  async resetInitialStock() {
-    const now = Date.now();
-    if (this.mode === 'firebase') {
-      const { writeBatch, doc } = this.fb;
-      const batch = writeBatch(this.firestore);
-      INITIAL_INVENTORY.forEach((item) => {
-        batch.set(
-          doc(this.firestore, 'inventory', item.id),
-          { ...item, stock: item.initialStock, updatedAt: now },
-          { merge: true }
-        );
-      });
-      batch.commit().catch((err) => console.error('Reset stock error:', err));
-      return;
-    }
-
-    await idbPutMany(
-      this.localDb,
-      'inventory',
-      INITIAL_INVENTORY.map((item) => ({ ...item, stock: item.initialStock, updatedAt: now }))
-    );
-    await this.reloadLocalState();
-  }
-
-  async startNewShift(resetStockToo = false) {
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = String(now.getMonth() + 1).padStart(2, '0');
-    const d = String(now.getDate()).padStart(2, '0');
-    const hh = String(now.getHours()).padStart(2, '0');
-    const mm = String(now.getMinutes()).padStart(2, '0');
-    const nextDayKey = `${y}-${m}-${d}-${hh}${mm}`;
-
-    const newMeta = {
-      ...this.state.meta,
-      id: 'config',
-      currentDayKey: nextDayKey,
-      shiftStartedAt: Date.now()
-    };
-
-    if (this.mode === 'firebase') {
-      const { writeBatch, doc } = this.fb;
-      const batch = writeBatch(this.firestore);
-      batch.set(doc(this.firestore, 'meta', 'config'), newMeta, { merge: true });
-      if (resetStockToo) {
-        INITIAL_INVENTORY.forEach((item) => {
-          batch.set(
-            doc(this.firestore, 'inventory', item.id),
-            { ...item, stock: item.initialStock, updatedAt: Date.now() },
-            { merge: true }
-          );
-        });
-      }
-      batch.commit().catch((err) => console.error('New shift error:', err));
-      return nextDayKey;
-    }
-
-    await idbPutMany(this.localDb, 'meta', [newMeta]);
-    if (resetStockToo) {
-      await idbPutMany(
-        this.localDb,
-        'inventory',
-        INITIAL_INVENTORY.map((item) => ({ ...item, stock: item.initialStock, updatedAt: Date.now() }))
+      updateDoc(doc(this.firestore, 'sales', sale.id), patch).catch((err) =>
+        console.error('Void sale error:', err)
       );
+      return;
     }
+
+    await idbPutMany(this.localDb, 'sales', [{ ...sale, ...patch }]);
     await this.reloadLocalState();
-    return nextDayKey;
   }
 
   // ---- Respaldo / Restauración JSON ----
@@ -577,30 +604,30 @@ export class DolceMoodDB {
     const snap = this.getSnapshot();
     return {
       app: 'Dolce Mood PWA',
-      schemaVersion: 2,
+      schemaVersion: 3,
       exportedAt: new Date().toISOString(),
       mode: snap.mode,
-      meta: snap.meta,
-      inventory: snap.inventory,
+      config: snap.config,
+      groups: snap.groups,
       sales: snap.sales
     };
   }
 
   async importBackupPayload(payload) {
-    if (!payload || !Array.isArray(payload.inventory) || !Array.isArray(payload.sales)) {
+    if (!payload || !Array.isArray(payload.sales)) {
       throw new Error('El archivo JSON no tiene una estructura válida de Dolce Mood.');
     }
 
-    const safeMeta = payload.meta && payload.meta.currentDayKey
-      ? { id: 'config', ...payload.meta }
-      : { id: 'config', currentDayKey: getTodayKey(), businessName: 'Dolce Mood' };
+    const groups = Array.isArray(payload.groups) ? payload.groups : [];
+    const safeCfg = payload.config
+      ? { id: 'config', docType: 'config', ...payload.config }
+      : { id: 'config', docType: 'config', activeGroupId: null, businessName: 'Dolce Mood' };
 
     if (this.mode === 'firebase') {
       const { writeBatch, doc } = this.fb;
-      // Firestore admite hasta 500 operaciones por batch
       const allOps = [
-        { col: 'meta', id: 'config', data: safeMeta },
-        ...payload.inventory.map((it) => ({ col: 'inventory', id: it.id, data: it })),
+        { col: 'meta', id: 'config', data: safeCfg },
+        ...groups.map((g) => ({ col: 'meta', id: g.id, data: { ...g, docType: 'group' } })),
         ...payload.sales.map((s) => ({ col: 'sales', id: s.id, data: s }))
       ];
       for (let i = 0; i < allOps.length; i += 400) {
@@ -614,9 +641,8 @@ export class DolceMoodDB {
       return;
     }
 
-    await idbClearAndPut(this.localDb, 'inventory', payload.inventory);
+    await idbClearAndPut(this.localDb, 'meta', [safeCfg, ...groups]);
     await idbClearAndPut(this.localDb, 'sales', payload.sales);
-    await idbClearAndPut(this.localDb, 'meta', [safeMeta]);
     await this.reloadLocalState();
   }
 }

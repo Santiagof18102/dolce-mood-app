@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>Dolce Mood — Inventario y Ventas</title>
+  <title>Dolce Mood — Ferias y Pedidos</title>
 
   <!-- Configuración PWA para iPhone (iOS) -->
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
 
-  <!-- Tipografías estilo catálogo (con fallback offline automático) -->
+  <!-- Tipografías estilo catálogo -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet" />
@@ -32,7 +32,6 @@
       <!-- Header -->
       <header class="brand-header">
         <div class="brand-left">
-          <!-- Mascota retro Dolce Mood SVG -->
           <svg class="brand-mascot" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
             <rect x="34" y="88" width="8" height="16" fill="#111827"/>
             <rect x="78" y="88" width="8" height="16" fill="#111827"/>
@@ -50,7 +49,7 @@
           </svg>
           <div>
             <h1 class="brand-title">DOLCE MOOD</h1>
-            <p class="brand-sub">Caja &amp; Inventario</p>
+            <p class="brand-sub">Arroz con Leche</p>
           </div>
         </div>
         <div id="syncBadge" class="sync-pill sync-connecting">
@@ -59,102 +58,155 @@
         </div>
       </header>
 
-      <!-- Aviso si todavía no se ha pegado firebaseConfig -->
       <div id="localModeBanner" class="local-banner hidden">
         <span>⚡</span>
         <div>
-          <strong>Modo Local (IndexedDB):</strong> Estás probando sin nube. Para sincronizar en tiempo real con el iPhone de tu pareja, pega tus claves en <code>firebase-config.js</code> siguiendo el <code>README.md</code>.
+          <strong>Modo Local (IndexedDB):</strong> Estás usando almacenamiento solo en este dispositivo.
         </div>
       </div>
 
-      <!-- Tablero KPI siempre visible en Vender -->
-      <section id="kpiSection">
-        <div class="kpi-grid">
-          <div class="kpi-card">
-            <div class="kpi-label">💵 Efectivo</div>
-            <div id="kpiCash" class="kpi-value">$0</div>
-          </div>
-          <div class="kpi-card">
-            <div class="kpi-label">📲 Transferencia</div>
-            <div id="kpiDigital" class="kpi-value">$0</div>
-          </div>
-          <div class="kpi-card kpi-total">
-            <div>
-              <div class="kpi-label">💰 Total Turno Actual</div>
-              <div id="kpiShiftLabel" style="font-size:0.7rem;opacity:0.85;font-weight:700;">Turno activo</div>
-            </div>
-            <div id="kpiTotal" class="kpi-value">$0</div>
-          </div>
-        </div>
-        <div class="kpi-mini-stats">
-          <div class="mini-pill">
-            <span>🍮 Cuchareables disp.</span>
-            <span id="kpiCuchStock">0</span>
-          </div>
-          <div class="mini-pill">
-            <span>🍚 Arroz vendidos</span>
-            <span id="kpiArrozSold">0</span>
-          </div>
-        </div>
-      </section>
-
       <!-- ==================== TAB 1: VENDER ==================== -->
       <section id="tab-sell" class="tab-panel">
-        <div class="section-pill">🍮 Cuchareables</div>
-        <div id="cuchareablesList" class="flavor-list"></div>
+        <!-- Switch: Venta en Feria (con grupo) vs Venta Normal (sin grupo / bajo pedido) -->
+        <div class="mode-switch" role="tablist" aria-label="Tipo de venta">
+          <button id="modeFeriaBtn" type="button" class="mode-btn active" data-sell-mode="feria">
+            <span>🎪 En Feria</span>
+            <small>Con grupo de venta</small>
+          </button>
+          <button id="modePedidoBtn" type="button" class="mode-btn" data-sell-mode="pedido">
+            <span>📝 Pedido Normal</span>
+            <small>Sin grupo · Pendiente</small>
+          </button>
+        </div>
 
-        <div class="section-pill">🍚 Arroz con Leche</div>
+        <!-- Barra de Feria Activa (solo modo Feria) -->
+        <div id="feriaGroupBar" class="group-bar">
+          <div class="group-bar-label">
+            <span>🎪 Grupo / Feria activa</span>
+            <span id="feriaGroupDate" style="color:#4B5563;"></span>
+          </div>
+          <div class="group-bar-row">
+            <select id="activeGroupSelect" class="select-input" aria-label="Seleccionar feria o grupo"></select>
+            <button id="btnQuickNewGroup" type="button" class="btn btn-sky btn-sm" style="white-space:nowrap;">
+              + Nueva
+            </button>
+          </div>
+        </div>
+
+        <!-- Aviso Modo Pedido Normal -->
+        <div id="normalModePill" class="normal-mode-pill hidden">
+          <span>📝</span>
+          <span>Venta normal (sin grupo). Podrás registrarla como <strong>pedido pendiente</strong> o entregada de una vez.</span>
+        </div>
+
+        <!-- KPIs dinámicos según modo (Feria actual o Pedidos normales) -->
+        <div id="sellKpiGrid" class="kpi-grid"></div>
+
+        <!-- Constructor de Vaso de Arroz con Leche -->
+        <div class="section-pill">🍚 Armar Arroz con Leche</div>
         <div class="arroz-card">
-          <div class="arroz-header">
+          <div class="arroz-top-row">
             <div>
-              <div class="arroz-title">Vaso Clásico 12 oz — $12.000</div>
-              <div class="arroz-sub">Sin límite de stock · 1 topping + 1 salsa (opcional)</div>
+              <div class="arroz-title">Vaso Clásico 12 oz</div>
+              <div class="arroz-sub">Elige toppings y salsas (opcionales)</div>
             </div>
           </div>
 
-          <div class="chip-group-label">Elige tu topping (opcional)</div>
+          <div class="price-qty-bar">
+            <div class="price-box">
+              <span>$</span>
+              <input id="arrozPriceInput" type="number" min="1000" step="500" value="12000" class="price-input" aria-label="Precio unitario" />
+              <span style="font-size:0.72rem;color:#4B5563;">c/u</span>
+            </div>
+            <div class="qty-controls">
+              <button id="btnQtyDec" type="button" class="qty-btn" aria-label="Restar cantidad">−</button>
+              <span id="arrozQtyVal" class="qty-val">1</span>
+              <button id="btnQtyInc" type="button" class="qty-btn" aria-label="Sumar cantidad">+</button>
+            </div>
+          </div>
+
+          <div class="chip-group-header">
+            <span class="chip-group-label">Toppings</span>
+            <button id="btnClearToppings" type="button" class="link-clear">Limpiar</button>
+          </div>
           <div id="arrozToppingsWrap" class="chips-wrap"></div>
 
-          <div class="chip-group-label">Elige tu salsa (opcional)</div>
+          <div class="chip-group-header">
+            <span class="chip-group-label">Salsas</span>
+            <button id="btnClearSalsas" type="button" class="link-clear">Limpiar</button>
+          </div>
           <div id="arrozSalsasWrap" class="chips-wrap"></div>
 
-          <button id="btnAddArroz" type="button" class="btn btn-primary btn-full" style="margin-top:12px;">
-            + Agregar Arroz con Leche ($12.000)
-          </button>
+          <div class="arroz-actions">
+            <button id="btnAddArroz" type="button" class="btn btn-primary btn-full">
+              + Agregar al pedido ($12.000)
+            </button>
+            <button id="btnQuickAddClassic" type="button" class="btn btn-amber btn-sm btn-full">
+              ⚡ +1 Vaso clásico sin extras ($12.000)
+            </button>
+          </div>
         </div>
       </section>
 
-      <!-- ==================== TAB 2: INVENTARIO ==================== -->
-      <section id="tab-stock" class="tab-panel hidden">
-        <div class="section-pill">📦 Control de Inventario</div>
-        <p style="font-size:0.82rem;font-weight:700;margin:0 0 10px;text-align:center;">
-          Cualquier ajuste se actualiza al instante en ambos iPhones.
-        </p>
-        <div id="stockManagerList"></div>
-        <button id="btnResetInitialStock" type="button" class="btn btn-sky btn-full" style="margin-top:10px;">
-          🔄 Restablecer lote inicial (36 cuchareables)
+      <!-- ==================== TAB 2: PEDIDOS PENDIENTES ==================== -->
+      <section id="tab-orders" class="tab-panel hidden">
+        <div class="section-pill">📋 Pedidos Normales</div>
+
+        <div class="segmented">
+          <button id="ordersPendingBtn" type="button" class="seg-btn active">⏳ Pendientes</button>
+          <button id="ordersDeliveredBtn" type="button" class="seg-btn">✅ Entregados</button>
+        </div>
+
+        <div id="ordersSummaryBox" class="kpi-grid"></div>
+
+        <button id="btnCopyPrepList" type="button" class="btn btn-sky btn-full" style="margin-bottom:12px;">
+          📋 Copiar lista de preparación (WhatsApp)
         </button>
+
+        <div id="ordersList"></div>
       </section>
 
       <!-- ==================== TAB 3: HISTORIAL ==================== -->
       <section id="tab-history" class="tab-panel hidden">
-        <div class="section-pill">🧾 Ventas Registradas</div>
-        <div class="segmented">
-          <button id="filterShiftBtn" type="button" class="seg-btn active">Turno actual</button>
-          <button id="filterAllBtn" type="button" class="seg-btn">Todo el historial</button>
+        <div class="section-pill">📊 Historial de Ventas</div>
+
+        <div class="segmented cols-3">
+          <button id="histGeneralBtn" type="button" class="seg-btn active" data-hist-scope="general">🌐 General</button>
+          <button id="histFeriaBtn" type="button" class="seg-btn" data-hist-scope="feria">🎪 Por Feria</button>
+          <button id="histNormalBtn" type="button" class="seg-btn" data-hist-scope="normal">📝 Sin Grupo</button>
         </div>
+
+        <!-- Selector de feria específica dentro de Historial -->
+        <div id="histGroupFilterWrap" class="group-bar hidden">
+          <div class="group-bar-label">
+            <span>Filtrar por grupo de venta</span>
+          </div>
+          <select id="histGroupSelect" class="select-input" style="width:100%;"></select>
+        </div>
+
+        <div id="histKpiGrid" class="kpi-grid"></div>
 
         <button id="btnCopyWhatsapp" type="button" class="btn btn-success btn-full" style="margin-bottom:12px;">
           📋 Copiar resumen para WhatsApp
         </button>
 
+        <!-- Tarjetas resumen por cada feria (visible cuando elige "Todas las ferias") -->
+        <div id="histFeriasBreakdown" class="hidden" style="margin-bottom:12px;"></div>
+
         <div id="salesHistoryList"></div>
       </section>
 
-      <!-- ==================== TAB 4: SYNC / BD ==================== -->
-      <section id="tab-sync" class="tab-panel hidden">
-        <div class="section-pill">☁️ Base de Datos &amp; Respaldo</div>
+      <!-- ==================== TAB 4: FERIAS Y BD ==================== -->
+      <section id="tab-groups" class="tab-panel hidden">
+        <div class="section-pill">🎪 Grupos de Venta (Ferias)</div>
 
+        <button id="btnOpenNewGroupModal" type="button" class="btn btn-primary btn-full" style="margin-bottom:12px;">
+          + Crear nueva Feria / Grupo de venta
+        </button>
+
+        <div id="groupsManagerList"></div>
+
+        <div class="section-pill">☁️ Base de Datos &amp; Respaldo</div>
         <div class="info-card">
           <div class="info-row">
             <strong>Motor activo</strong>
@@ -169,27 +221,12 @@
             <span id="infoOnline">—</span>
           </div>
           <div class="info-row">
-            <strong>Turno actual</strong>
-            <span id="infoShift">—</span>
+            <strong>Grupos creados</strong>
+            <span id="infoGroupsCount">0</span>
           </div>
           <div class="info-row">
-            <strong>Ventas guardadas</strong>
+            <strong>Ventas / Pedidos</strong>
             <span id="infoSalesCount">0</span>
-          </div>
-        </div>
-
-        <div class="info-card">
-          <strong style="display:block;margin-bottom:8px;">🌙 Cierre de día / Nuevo turno</strong>
-          <p style="font-size:0.8rem;margin:0 0 10px;color:#4B5563;font-weight:700;">
-            Pone la caja del turno en $0 para empezar un nuevo día sin borrar tus ventas anteriores del historial.
-          </p>
-          <div class="stack-actions">
-            <button id="btnNewShift" type="button" class="btn btn-primary btn-full">
-              ✨ Iniciar nuevo turno (mantener stock)
-            </button>
-            <button id="btnNewShiftAndStock" type="button" class="btn btn-sky btn-full">
-              ✨ Nuevo turno + recargar lote inicial
-            </button>
           </div>
         </div>
 
@@ -219,7 +256,7 @@
   <!-- Barra flotante del carrito -->
   <div id="floatingCart" class="floating-cart hidden">
     <div>
-      <div id="cartCountText" class="cart-summary-text">0 productos</div>
+      <div id="cartCountText" class="cart-summary-text">0 vasos</div>
       <div id="cartTotalText" class="cart-summary-total">$0</div>
     </div>
     <button id="btnOpenCheckout" type="button" class="btn btn-success btn-sm">
@@ -230,40 +267,65 @@
   <!-- Navegación inferior iOS -->
   <nav class="bottom-nav" aria-label="Navegación principal">
     <button class="nav-btn active" data-tab="sell" type="button">
-      <span class="nav-ico">🛍️</span>
+      <span class="nav-ico">🍚</span>
       <span>Vender</span>
     </button>
-    <button class="nav-btn" data-tab="stock" type="button">
-      <span class="nav-ico">📦</span>
-      <span>Stock</span>
+    <button class="nav-btn" data-tab="orders" type="button">
+      <span class="nav-ico">📋</span>
+      <span>Pedidos</span>
+      <span id="pendingNavBadge" class="nav-badge hidden">0</span>
     </button>
     <button class="nav-btn" data-tab="history" type="button">
-      <span class="nav-ico">🧾</span>
+      <span class="nav-ico">📊</span>
       <span>Historial</span>
     </button>
-    <button class="nav-btn" data-tab="sync" type="button">
-      <span class="nav-ico">☁️</span>
-      <span>BD / Sync</span>
+    <button class="nav-btn" data-tab="groups" type="button">
+      <span class="nav-ico">🎪</span>
+      <span>Ferias/BD</span>
     </button>
   </nav>
 
-  <!-- Modal de Cobro (Checkout) -->
+  <!-- ==================== MODAL: CONFIRMAR VENTA / PEDIDO ==================== -->
   <div id="checkoutModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-sheet">
       <h2 class="modal-title">
-        <span>Confirmar Venta</span>
+        <span id="checkoutModalTitle">Confirmar Venta</span>
         <button id="btnCloseCheckout" type="button" class="btn btn-sm">✕</button>
       </h2>
 
+      <div id="checkoutContextBadge" style="margin-bottom:10px;"></div>
       <div id="checkoutItemsList"></div>
 
-      <div style="display:flex;justify-content:space-between;align-items:center;margin:10px 0 4px;font-weight:800;">
-        <span>Total a cobrar</span>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin:10px 0 8px;font-weight:800;">
+        <span>Total</span>
         <span id="checkoutTotal" style="font-family:'Fredoka',sans-serif;font-size:1.35rem;color:var(--purple-dark);">$0</span>
       </div>
 
-      <div class="chip-group-label">Método de pago</div>
-      <div class="pay-selector">
+      <!-- Campos exclusivos para Pedido Normal (sin grupo) -->
+      <div id="pedidoExtraFields" class="hidden">
+        <div class="chip-group-label" style="margin-bottom:5px;">Datos del cliente (Bajo pedido)</div>
+        <input id="checkoutCustomer" type="text" class="field-input" placeholder="Nombre del cliente (ej: Laura Gómez)" maxlength="60" />
+        <input id="checkoutDelivery" type="text" class="field-input" placeholder="Entrega (ej: Sábado 4pm · Apto 302)" maxlength="80" />
+
+        <div class="chip-group-label">Estado del pedido</div>
+        <div class="pay-selector">
+          <button type="button" class="pay-option active" data-order-status="pending">
+            <span>⏳</span>
+            <span>Pedido pendiente</span>
+          </button>
+          <button type="button" class="pay-option" data-order-status="delivered">
+            <span>✅</span>
+            <span>Entregado ya</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="chip-group-label">Pago</div>
+      <div id="paySelectorGrid" class="pay-selector">
+        <button id="payOptUnpaid" type="button" class="pay-option hidden" data-pay="pendiente">
+          <span>🔴</span>
+          <span>Por pagar</span>
+        </button>
         <button type="button" class="pay-option active" data-pay="efectivo">
           <span>💵</span>
           <span>Efectivo</span>
@@ -274,21 +336,60 @@
         </button>
       </div>
 
-      <input id="checkoutNote" type="text" class="field-input" placeholder="Nota opcional (ej: Nequi, cliente, domicilio)..." maxlength="80" />
+      <input id="checkoutNote" type="text" class="field-input" placeholder="Nota opcional (ej: Nequi, sin canela, domicilio)..." maxlength="80" />
 
       <div style="display:grid;grid-template-columns:1fr 2fr;gap:8px;">
         <button id="btnClearCart" type="button" class="btn btn-danger">Vaciar</button>
-        <button id="btnConfirmSale" type="button" class="btn btn-success">✅ Confirmar venta</button>
+        <button id="btnConfirmSale" type="button" class="btn btn-success">✅ Confirmar</button>
       </div>
     </div>
   </div>
 
-  <!-- Modal de Login Firebase (solo cuando firebase-config.js está configurado) -->
+  <!-- ==================== MODAL: CREAR / EDITAR FERIA ==================== -->
+  <div id="groupModal" class="modal-backdrop center hidden" role="dialog" aria-modal="true">
+    <div class="modal-sheet">
+      <h2 class="modal-title">
+        <span id="groupModalTitle">🎪 Nueva Feria / Grupo</span>
+        <button id="btnCloseGroupModal" type="button" class="btn btn-sm">✕</button>
+      </h2>
+      <form id="groupForm">
+        <input id="groupEditId" type="hidden" value="" />
+        <div class="chip-group-label" style="margin-bottom:5px;">Nombre de la feria o evento</div>
+        <input id="groupNameInput" type="text" class="field-input" placeholder="Ej: Feria Parque Madrid · Dic 7" maxlength="60" required />
+        <div class="chip-group-label" style="margin-bottom:5px;">Fecha</div>
+        <input id="groupDateInput" type="date" class="field-input" />
+        <div class="chip-group-label" style="margin-bottom:5px;">Lugar o nota (opcional)</div>
+        <input id="groupNotesInput" type="text" class="field-input" placeholder="Ej: Stand #4, jornada tarde" maxlength="80" />
+        <button type="submit" class="btn btn-primary btn-full">Guardar Grupo</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: ELEGIR PAGO AL ENTREGAR / COBRAR ==================== -->
+  <div id="collectPayModal" class="modal-backdrop center hidden" role="dialog" aria-modal="true">
+    <div class="modal-sheet">
+      <h2 class="modal-title">
+        <span id="collectPayTitle">¿Cómo pagó el cliente?</span>
+        <button id="btnCloseCollectPay" type="button" class="btn btn-sm">✕</button>
+      </h2>
+      <p id="collectPayDesc" style="font-size:0.86rem;font-weight:700;margin:0 0 12px;"></p>
+      <div class="pay-selector">
+        <button id="btnCollectCash" type="button" class="btn btn-success" style="min-height:56px;">
+          💵 Efectivo
+        </button>
+        <button id="btnCollectTransfer" type="button" class="btn btn-sky" style="min-height:56px;">
+          📲 Transferencia
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: LOGIN FIREBASE ==================== -->
   <div id="loginModal" class="modal-backdrop center hidden" role="dialog" aria-modal="true">
     <div class="modal-sheet">
       <h2 class="modal-title" style="justify-content:center;">🔐 Acceso Dolce Mood</h2>
       <p style="font-size:0.84rem;text-align:center;font-weight:700;margin:0 0 14px;">
-        Inicia sesión con tu cuenta autorizada para sincronizar caja e inventario en ambos iPhones.
+        Inicia sesión con tu cuenta autorizada para sincronizar ferias y pedidos en ambos iPhones.
       </p>
       <form id="loginForm">
         <input id="loginEmail" type="email" class="field-input" placeholder="Correo electrónico" autocomplete="email" required />

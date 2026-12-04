@@ -1,7 +1,7 @@
 {
-  "name": "Dolce Mood - Inventario y Ventas",
+  "name": "Dolce Mood - Ferias y Pedidos",
   "short_name": "Dolce Mood",
-  "description": "Control de inventario y ventas en tiempo real para Cuchareables y Arroz con Leche de Dolce Mood.",
+  "description": "Control de ventas en ferias (grupos) y pedidos pendientes de Arroz con Leche para Dolce Mood.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
