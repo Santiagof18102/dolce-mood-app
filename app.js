@@ -62,6 +62,62 @@ function getTotalAvailableStock() {
   return snapshot.inventory.reduce((s, p) => s + Math.max(0, Number(p.stock || 0)), 0);
 }
 
+function getStockBreakdownBySize() {
+  let total6 = 0;
+  let total12 = 0;
+  let totalOther = 0;
+  const flavors = new Set();
+
+  snapshot.inventory.forEach((p) => {
+    const qty = Math.max(0, Number(p.stock || 0));
+    const normSize = String(p.size || '').toLowerCase().replace(/\s+/g, '');
+    if (normSize === '6oz') total6 += qty;
+    else if (normSize === '12oz') total12 += qty;
+    else totalOther += qty;
+    if (p.flavor) flavors.add(String(p.flavor).trim().toLowerCase());
+  });
+
+  return {
+    total6,
+    total12,
+    totalOther,
+    totalAll: total6 + total12 + totalOther,
+    flavorCount: flavors.size,
+    presentationCount: snapshot.inventory.length
+  };
+}
+
+function groupInventoryByFlavor() {
+  const grouped = [];
+  const byFlavor = new Map();
+
+  snapshot.inventory.forEach((item) => {
+    const key = String(item.flavor || '').trim().toLowerCase();
+    if (!byFlavor.has(key)) {
+      const entry = {
+        key,
+        flavor: item.flavor,
+        accent: item.accent || '#A3E635',
+        variants: []
+      };
+      byFlavor.set(key, entry);
+      grouped.push(entry);
+    }
+    byFlavor.get(key).variants.push(item);
+  });
+
+  // Ordenar tamaños dentro de cada sabor (6 oz antes que 12 oz)
+  grouped.forEach((g) => {
+    g.variants.sort((a, b) => {
+      const numA = parseInt(String(a.size || ''), 10) || 99;
+      const numB = parseInt(String(b.size || ''), 10) || 99;
+      return numA - numB;
+    });
+  });
+
+  return grouped;
+}
+
 function getActiveGroups() {
   return snapshot.groups.filter((g) => g.status !== 'closed');
 }
@@ -260,20 +316,14 @@ function renderSellTab() {
 
 function renderCuchareablesGrid() {
   const container = document.getElementById('cuchareablesList');
-  const grouped = [];
-  const byFlavor = new Map();
-
-  snapshot.inventory.forEach((item) => {
-    if (!byFlavor.has(item.flavor)) {
-      const entry = { flavor: item.flavor, accent: item.accent || '#A3E635', variants: [] };
-      byFlavor.set(item.flavor, entry);
-      grouped.push(entry);
-    }
-    byFlavor.get(item.flavor).variants.push(item);
-  });
+  const grouped = groupInventoryByFlavor();
 
   if (grouped.length === 0) {
-    container.innerHTML = `<div class="empty-state">Cargando sabores de cuchareables...</div>`;
+    container.innerHTML = `<div class="empty-state">${
+      snapshot.inventoryLoaded
+        ? 'No tienes sabores creados. Ve a la pestaña <strong>📦 Stock</strong> para agregar sabores.'
+        : 'Cargando sabores de cuchareables...'
+    }</div>`;
     return;
   }
 
@@ -292,7 +342,6 @@ function renderCuchareablesGrid() {
           let disabledAttr = '';
 
           if (isPedido) {
-            // En Pedido Normal (bajo pedido) NO bloqueamos por stock 0
             badgeClass = 'preorder';
             badgeText = stockNum > 0 ? `Bajo pedido · Stock ${stockNum}` : 'Bajo pedido';
           } else {
@@ -319,6 +368,8 @@ function renderCuchareablesGrid() {
         })
         .join('');
 
+      const singleClass = group.variants.length === 1 ? 'single-size' : '';
+
       return `
         <article class="flavor-card">
           <div class="flavor-head">
@@ -327,7 +378,7 @@ function renderCuchareablesGrid() {
               <span class="flavor-name">${escapeHtml(group.flavor)}</span>
             </div>
           </div>
-          <div class="flavor-sizes">${buttonsHtml}</div>
+          <div class="flavor-sizes ${singleClass}">${buttonsHtml}</div>
         </article>
       `;
     })
@@ -430,26 +481,73 @@ function renderOrdersTab() {
 
 // ---- TAB 3: STOCK DE CUCHAREABLES ----
 function renderStockTab() {
-  const container = document.getElementById('stockManagerList');
-  container.innerHTML = snapshot.inventory
-    .map(
-      (item) => `
-      <div class="stock-row">
-        <div style="display:flex;align-items:center;gap:8px;">
-          <span class="flavor-dot" style="background:${escapeHtml(item.accent || '#A3E635')};flex-shrink:0;"></span>
-          <div>
-            <div style="font-weight:800;font-size:0.9rem;">${escapeHtml(item.flavor)} · ${escapeHtml(item.size)}</div>
-            <div style="font-size:0.73rem;color:#4B5563;font-weight:700;">${fmtCOP(item.price)}</div>
-          </div>
-        </div>
-        <div class="qty-controls">
-          <button type="button" class="qty-btn" data-stock-dec="${escapeHtml(item.id)}">−</button>
-          <input type="number" min="0" max="999" class="qty-input" value="${item.stock}" data-stock-input="${escapeHtml(item.id)}" />
-          <button type="button" class="qty-btn" data-stock-inc="${escapeHtml(item.id)}">+</button>
-        </div>
+  const { total6, total12, totalAll, flavorCount, presentationCount } = getStockBreakdownBySize();
+
+  document.getElementById('stockKpiGrid').innerHTML = `
+    <div class="kpi-card">
+      <div class="kpi-label">🍮 Total 6 oz</div>
+      <div class="kpi-value">${total6} <span style="font-size:0.82rem;">uds</span></div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">🍮 Total 12 oz</div>
+      <div class="kpi-value">${total12} <span style="font-size:0.82rem;">uds</span></div>
+    </div>
+    <div class="kpi-card kpi-total">
+      <div>
+        <div class="kpi-label">📦 Stock Total General</div>
+        <div class="kpi-sub">${flavorCount} ${flavorCount === 1 ? 'sabor' : 'sabores'} · ${presentationCount} ${presentationCount === 1 ? 'presentación' : 'presentaciones'}</div>
       </div>
-    `
-    )
+      <div class="kpi-value">${totalAll} uds</div>
+    </div>
+  `;
+
+  const container = document.getElementById('stockManagerList');
+  const grouped = groupInventoryByFlavor();
+
+  if (grouped.length === 0) {
+    container.innerHTML = `<div class="empty-state">No tienes sabores en tu inventario. Toca <strong>+ Agregar nuevo sabor / tamaño</strong> o <strong>🔄 Lote base (36)</strong>.</div>`;
+    return;
+  }
+
+  container.innerHTML = grouped
+    .map((group) => {
+      const hasMultiple = group.variants.length > 1;
+      const variantsHtml = group.variants
+        .map(
+          (item) => `
+          <div class="stock-variant-row">
+            <div>
+              <div style="font-weight:800;font-size:0.88rem;">${escapeHtml(item.size)}</div>
+              <div style="font-size:0.73rem;color:#4B5563;font-weight:700;">${fmtCOP(item.price)}</div>
+            </div>
+            <div class="qty-controls">
+              <button type="button" class="qty-btn" data-stock-dec="${escapeHtml(item.id)}" aria-label="Restar stock">−</button>
+              <input type="number" min="0" max="999" class="qty-input" value="${item.stock}" data-stock-input="${escapeHtml(item.id)}" aria-label="Stock ${escapeHtml(item.flavor)} ${escapeHtml(item.size)}" />
+              <button type="button" class="qty-btn" data-stock-inc="${escapeHtml(item.id)}" aria-label="Sumar stock">+</button>
+              <button type="button" class="icon-del-btn" data-delete-product="${escapeHtml(item.id)}" title="Eliminar ${escapeHtml(item.flavor)} ${escapeHtml(item.size)}" aria-label="Eliminar presentación">🗑️</button>
+            </div>
+          </div>
+        `
+        )
+        .join('');
+
+      return `
+        <article class="stock-flavor-card">
+          <div class="stock-flavor-head">
+            <div class="flavor-name-wrap">
+              <span class="flavor-dot" style="background:${escapeHtml(group.accent)};flex-shrink:0;"></span>
+              <span class="flavor-name">${escapeHtml(group.flavor)}</span>
+            </div>
+            ${
+              hasMultiple
+                ? `<button type="button" class="btn-del-flavor" data-delete-flavor="${escapeHtml(group.flavor)}">🗑️ Eliminar sabor</button>`
+                : ''
+            }
+          </div>
+          ${variantsHtml}
+        </article>
+      `;
+    })
     .join('');
 }
 
@@ -1008,9 +1106,41 @@ document.getElementById('btnConfirmSale').addEventListener('click', async () => 
 const stockEl = document.getElementById('stockManagerList');
 stockEl.addEventListener('click', async (e) => {
   const dec = e.target.closest('[data-stock-dec]');
+  if (dec) {
+    await db.adjustStock(dec.dataset.stockDec, -1);
+    return;
+  }
   const inc = e.target.closest('[data-stock-inc]');
-  if (dec) await db.adjustStock(dec.dataset.stockDec, -1);
-  if (inc) await db.adjustStock(inc.dataset.stockInc, +1);
+  if (inc) {
+    await db.adjustStock(inc.dataset.stockInc, +1);
+    return;
+  }
+  const delProd = e.target.closest('[data-delete-product]');
+  if (delProd) {
+    const prodId = delProd.dataset.deleteProduct;
+    const prod = snapshot.inventory.find((p) => p.id === prodId);
+    if (!prod) return;
+    if (!confirm(`¿Eliminar "${prod.flavor} (${prod.size})"? Tu historial de ventas anteriores no se borrará.`)) {
+      return;
+    }
+    cart = cart.filter((c) => c.productId !== prodId);
+    await db.deleteProduct(prodId);
+    renderFloatingCart();
+    showToast(`🗑️ Eliminado ${prod.flavor} ${prod.size}`);
+    return;
+  }
+  const delFlavor = e.target.closest('[data-delete-flavor]');
+  if (delFlavor) {
+    const flavorName = delFlavor.dataset.deleteFlavor;
+    if (!confirm(`¿Eliminar por completo el sabor "${flavorName}" en todos sus tamaños? Tu historial de ventas anteriores no se borrará.`)) {
+      return;
+    }
+    const key = flavorName.trim().toLowerCase();
+    cart = cart.filter((c) => String(c.flavor || '').trim().toLowerCase() !== key);
+    await db.deleteFlavor(flavorName);
+    renderFloatingCart();
+    showToast(`🗑️ Sabor "${flavorName}" eliminado`);
+  }
 });
 stockEl.addEventListener('change', async (e) => {
   const inp = e.target.closest('[data-stock-input]');
@@ -1031,10 +1161,33 @@ document.getElementById('btnZeroStock').addEventListener('click', async () => {
   showToast('🧹 Stock puesto en 0');
 });
 
-// Modal Nuevo Sabor
+// Modal Nuevo Sabor (con tamaños opcionales 6 oz / 12 oz)
 const flavorModal = document.getElementById('flavorModal');
+const include6Chk = document.getElementById('newFlavorInclude6');
+const include12Chk = document.getElementById('newFlavorInclude12');
+
+function syncSizeToggleUI() {
+  const on6 = include6Chk.checked;
+  const on12 = include12Chk.checked;
+  document.getElementById('sizeBox6').classList.toggle('disabled-box', !on6);
+  document.getElementById('sizeFields6').classList.toggle('hidden', !on6);
+  document.getElementById('newFlavorPrice6').disabled = !on6;
+  document.getElementById('newFlavorStock6').disabled = !on6;
+
+  document.getElementById('sizeBox12').classList.toggle('disabled-box', !on12);
+  document.getElementById('sizeFields12').classList.toggle('hidden', !on12);
+  document.getElementById('newFlavorPrice12').disabled = !on12;
+  document.getElementById('newFlavorStock12').disabled = !on12;
+}
+
+include6Chk.addEventListener('change', syncSizeToggleUI);
+include12Chk.addEventListener('change', syncSizeToggleUI);
+
 document.getElementById('btnOpenNewFlavorModal').addEventListener('click', () => {
   document.getElementById('flavorForm').reset();
+  include6Chk.checked = true;
+  include12Chk.checked = true;
+  syncSizeToggleUI();
   flavorModal.classList.remove('hidden');
   setTimeout(() => document.getElementById('newFlavorName').focus(), 80);
 });
@@ -1048,16 +1201,24 @@ flavorModal.addEventListener('click', (e) => {
 document.getElementById('flavorForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const flavor = document.getElementById('newFlavorName').value.trim();
+  const include6 = include6Chk.checked;
+  const include12 = include12Chk.checked;
   const price6 = Number(document.getElementById('newFlavorPrice6').value || 0);
   const stock6 = Number(document.getElementById('newFlavorStock6').value || 0);
   const price12 = Number(document.getElementById('newFlavorPrice12').value || 0);
   const stock12 = Number(document.getElementById('newFlavorStock12').value || 0);
   if (!flavor) return;
 
+  if (!include6 && !include12) {
+    showToast('Activa al menos un tamaño (6 oz o 12 oz)');
+    return;
+  }
+
   try {
-    await db.addFlavor({ flavor, price6, price12, stock6, stock12 });
+    await db.addFlavor({ flavor, include6, include12, price6, price12, stock6, stock12 });
     flavorModal.classList.add('hidden');
-    showToast(`🍮 Sabor "${flavor}" agregado`);
+    const createdSizes = [include6 ? '6 oz' : null, include12 ? '12 oz' : null].filter(Boolean).join(' y ');
+    showToast(`🍮 "${flavor}" agregado (${createdSizes})`);
   } catch (err) {
     alert(err.message || err);
   }
@@ -1284,6 +1445,7 @@ document.getElementById('btnCopyWhatsapp').addEventListener('click', async () =>
     extraLines.push(`• Sin grupo (Pedidos): ${fmtCOP(nm.collected)} (${nm.totalUnits} uds)`);
   }
 
+  const sb = getStockBreakdownBySize();
   const stockLines = snapshot.inventory.map(
     (p) => `• ${p.flavor} ${p.size}: ${p.stock} disp.`
   );
@@ -1297,7 +1459,7 @@ document.getElementById('btnCopyWhatsapp').addEventListener('click', async () =>
     `📦 Cuchareables vendidos: *${m.totalUnits}* (${m.activeCount} ventas)`,
     ...extraLines,
     ``,
-    `📦 *Stock restante:*`,
+    `📦 *Stock restante (${sb.totalAll} uds · 6 oz: ${sb.total6} | 12 oz: ${sb.total12}):*`,
     ...stockLines
   ].join('\n');
 

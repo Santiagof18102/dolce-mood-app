@@ -1,10 +1,9 @@
-# Dolce Mood v4 — Cuchareables (Ferias + Pedidos Pendientes + Stock)
+# Dolce Mood v5 — Cuchareables (Ferias + Pedidos Pendientes + Stock Flexible)
 
 PWA sincronizada en tiempo real entre dos iPhones con Firebase Firestore + caché offline en IndexedDB.
 
-## Qué incluye esta versión
-1. **100% Cuchareables (sin Arroz con Leche):** Sabores Limón, Pistacho, Maracuyá, Klim y Café en 6 oz ($7.000) y 12 oz ($12.000), más opción para agregar nuevos sabores desde la app.
-2. **Grupos de venta para Ferias:** Crea grupos/ferias, descuenta automáticamente del stock en vivo y consulta el total vendido por cada feria.
-3. **Ventas normales sin grupo (Bajo pedido / Pendientes):** Registra pedidos de cualquier sabor sin bloqueo de stock, con cliente, entrega, pago (Por pagar / Efectivo / Transferencia), resumen automático a preparar por sabor y lista lista para copiar a WhatsApp.
-4. **Historial General, Por Feria y Sin Grupo:** Totales globales, comparativo entre ferias y desglose de ventas normales.
-5. **Listo para subir a GitHub Pages:** Ya incluye tus claves configuradas en `firebase-config.js` y usa únicamente `inventory`, `sales` y `meta` (100% compatible con tus reglas actuales de Firestore).
+## Novedades de la v5
+1. **Totales de stock en vivo por tamaño:** En la parte superior de **📦 Stock** verás el total actual de **6 oz**, **12 oz** y el **Stock Total General**.
+2. **Eliminar sabores o presentaciones individuales:** En **📦 Stock** puedes eliminar un tamaño específico (`🗑️`) o borrar el sabor completo sin afectar tu historial de ventas anteriores.
+3. **Crear sabores con 1 o 2 tamaños:** Al tocar **+ Agregar nuevo sabor / tamaño**, puedes activar solo `6 oz`, solo `12 oz` o ambos (y si luego quieres añadir el otro tamaño a un sabor existente, solo escribes el mismo nombre y activas el tamaño faltante).
+4. **Caché actualizada (`v5`):** Compatible con tus credenciales y reglas actuales de Firebase sin tocar nada en la consola.

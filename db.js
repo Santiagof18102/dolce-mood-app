@@ -36,10 +36,14 @@ function makeId(prefix = 'id') {
 function slugify(str) {
   return String(str || '')
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)/g, '') || 'sabor';
+}
+
+function normalizeFlavorKey(str) {
+  return String(str || '').trim().toLowerCase();
 }
 
 function getTodayDateISO() {
@@ -59,7 +63,6 @@ export function normalizeSale(raw) {
     raw.paymentStatus || (paymentMethod === 'pendiente' ? 'unpaid' : 'paid');
   const saleType = raw.saleType || (raw.groupId ? 'feria' : 'pedido');
 
-  // Ventas antiguas de v1/v2 descontaban stock si tenían cuchareables
   const defaultDeducted =
     typeof raw.stockDeducted === 'boolean'
       ? raw.stockDeducted
@@ -104,7 +107,7 @@ export function normalizeSale(raw) {
 // =========================================================================
 // MOTOR LOCAL: IndexedDB nativo (respaldo si no hay Firebase configurado)
 // =========================================================================
-const IDB_NAME = 'DolceMoodLocalDB_v4';
+const IDB_NAME = 'DolceMoodLocalDB_v5';
 const IDB_VERSION = 1;
 
 function openLocalIDB() {
@@ -146,10 +149,11 @@ function idbPutMany(db, storeName, items) {
   });
 }
 
-function idbDelete(db, storeName, key) {
+function idbDeleteMany(db, storeName, keys) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(storeName, 'readwrite');
-    tx.objectStore(storeName).delete(key);
+    const store = tx.objectStore(storeName);
+    keys.forEach((k) => store.delete(k));
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
@@ -182,9 +186,10 @@ export class DolceMoodDB {
 
     this.state = {
       inventory: [],
+      inventoryLoaded: false,
       sales: [],
       groups: [],
-      config: { id: 'config', docType: 'config', activeGroupId: null, businessName: 'Dolce Mood' },
+      config: { id: 'config', docType: 'config', activeGroupId: null, businessName: 'Dolce Mood', inventorySeeded: false },
       syncStatus: this.mode === 'firebase' ? 'connecting' : 'local',
       hasPendingWrites: false,
       lastUpdated: null
@@ -203,6 +208,7 @@ export class DolceMoodDB {
     return {
       mode: this.mode,
       user: this.user,
+      inventoryLoaded: this.state.inventoryLoaded,
       inventory: [...this.state.inventory].sort((a, b) => (a.order || 999) - (b.order || 999)),
       sales: [...this.state.sales]
         .map(normalizeSale)
@@ -293,12 +299,16 @@ export class DolceMoodDB {
   }
 
   async startFirestoreSync() {
-    const { collection, doc, onSnapshot, getDocs, writeBatch } = this.fb;
+    const { collection, doc, onSnapshot, getDocs, getDoc, writeBatch } = this.fb;
 
-    // Sembrar inventario base solo si la colección inventory está vacía
+    // Sembrar inventario base SOLO la primera vez (respeta si el usuario luego elimina sabores)
     try {
-      const invSnap = await getDocs(collection(this.firestore, 'inventory'));
-      if (invSnap.empty) {
+      const [invSnap, cfgSnap] = await Promise.all([
+        getDocs(collection(this.firestore, 'inventory')),
+        getDoc(doc(this.firestore, 'meta', 'config'))
+      ]);
+      const alreadySeeded = cfgSnap.exists() && cfgSnap.data()?.inventorySeeded === true;
+      if (invSnap.empty && !alreadySeeded) {
         const batch = writeBatch(this.firestore);
         INITIAL_INVENTORY.forEach((item) => {
           batch.set(doc(this.firestore, 'inventory', item.id), {
@@ -306,7 +316,20 @@ export class DolceMoodDB {
             updatedAt: Date.now()
           });
         });
+        batch.set(
+          doc(this.firestore, 'meta', 'config'),
+          { id: 'config', docType: 'config', businessName: 'Dolce Mood', inventorySeeded: true, updatedAt: Date.now() },
+          { merge: true }
+        );
         await batch.commit();
+      } else if (!invSnap.empty && !alreadySeeded) {
+        const batch = writeBatch(this.firestore);
+        batch.set(
+          doc(this.firestore, 'meta', 'config'),
+          { id: 'config', docType: 'config', inventorySeeded: true },
+          { merge: true }
+        );
+        batch.commit().catch(() => {});
       }
     } catch (err) {
       console.warn('Seed check deferred:', err?.message || err);
@@ -336,9 +359,8 @@ export class DolceMoodDB {
         pendingInv = snapshot.metadata.hasPendingWrites;
         const list = [];
         snapshot.forEach((d) => list.push({ id: d.id, ...d.data() }));
-        if (list.length > 0) {
-          this.state.inventory = list;
-        }
+        this.state.inventory = list;
+        this.state.inventoryLoaded = true;
         updateSyncBadge(snapshot.metadata.fromCache);
         this.emit();
       },
@@ -373,7 +395,7 @@ export class DolceMoodDB {
       (snapshot) => {
         pendingMeta = snapshot.metadata.hasPendingWrites;
         const groups = [];
-        let cfg = { id: 'config', docType: 'config', activeGroupId: null, businessName: 'Dolce Mood' };
+        let cfg = { id: 'config', docType: 'config', activeGroupId: null, businessName: 'Dolce Mood', inventorySeeded: true };
         snapshot.forEach((d) => {
           const data = { id: d.id, ...d.data() };
           if (d.id === 'config') {
@@ -408,13 +430,20 @@ export class DolceMoodDB {
 
   // ---- Operaciones Local IndexedDB ----
   async seedLocalIfEmpty() {
-    const inv = await idbGetAll(this.localDb, 'inventory');
-    if (inv.length === 0) {
+    const [inv, metaDocs] = await Promise.all([
+      idbGetAll(this.localDb, 'inventory'),
+      idbGetAll(this.localDb, 'meta')
+    ]);
+    const cfg = metaDocs.find((d) => d.id === 'config');
+    if (inv.length === 0 && !cfg?.inventorySeeded) {
       await idbPutMany(
         this.localDb,
         'inventory',
         INITIAL_INVENTORY.map((i) => ({ ...i, updatedAt: Date.now() }))
       );
+      await idbPutMany(this.localDb, 'meta', [
+        { id: 'config', docType: 'config', activeGroupId: null, businessName: 'Dolce Mood', inventorySeeded: true }
+      ]);
     }
   }
 
@@ -425,9 +454,10 @@ export class DolceMoodDB {
       idbGetAll(this.localDb, 'meta')
     ]);
     this.state.inventory = inventory;
+    this.state.inventoryLoaded = true;
     this.state.sales = sales;
     const groups = [];
-    let cfg = { id: 'config', docType: 'config', activeGroupId: null, businessName: 'Dolce Mood' };
+    let cfg = { id: 'config', docType: 'config', activeGroupId: null, businessName: 'Dolce Mood', inventorySeeded: true };
     metaDocs.forEach((doc) => {
       if (doc.id === 'config') cfg = { ...cfg, ...doc };
       else if (doc.docType === 'group' || String(doc.id).startsWith('grp_')) groups.push(doc);
@@ -479,57 +509,90 @@ export class DolceMoodDB {
     await this.reloadLocalState();
   }
 
-  async addFlavor({ flavor, price6, price12, stock6, stock12, accent }) {
+  async addFlavor({ flavor, include6 = true, include12 = true, price6, price12, stock6, stock12, accent }) {
     const cleanName = String(flavor || '').trim();
     if (!cleanName) throw new Error('Escribe el nombre del sabor.');
+    if (!include6 && !include12) {
+      throw new Error('Selecciona al menos un tamaño (6 oz o 12 oz).');
+    }
 
-    const baseSlug = slugify(cleanName);
+    const flavorKey = normalizeFlavorKey(cleanName);
+    const existingSameFlavor = this.state.inventory.find(
+      (p) => normalizeFlavorKey(p.flavor) === flavorKey
+    );
+    const displayFlavor = existingSameFlavor ? existingSameFlavor.flavor : cleanName;
+    const baseSlug = slugify(displayFlavor);
     const maxOrder = this.state.inventory.reduce((m, p) => Math.max(m, Number(p.order || 0)), 10);
     const now = Date.now();
-    const color = accent || FLAVOR_ACCENTS[this.state.inventory.length % FLAVOR_ACCENTS.length];
+    const color =
+      accent ||
+      existingSameFlavor?.accent ||
+      FLAVOR_ACCENTS[this.state.inventory.length % FLAVOR_ACCENTS.length];
 
     const newItems = [];
-    if (Number(price6) > 0) {
+    if (include6) {
+      const p6 = Math.round(Number(price6 || 0));
+      if (p6 <= 0) throw new Error('Ingresa un precio válido para el tamaño 6 oz.');
+      const alreadyHas6 = this.state.inventory.some(
+        (p) => normalizeFlavorKey(p.flavor) === flavorKey && String(p.size || '').toLowerCase().replace(/\s+/g, '') === '6oz'
+      );
+      if (alreadyHas6) {
+        throw new Error(`El sabor "${displayFlavor}" ya tiene presentación de 6 oz.`);
+      }
       const id6 = this.state.inventory.some((p) => p.id === `${baseSlug}-6`)
         ? `${baseSlug}-6-${Date.now().toString(36).slice(-3)}`
         : `${baseSlug}-6`;
+      const s6 = Math.max(0, parseInt(stock6, 10) || 0);
       newItems.push({
         id: id6,
-        flavor: cleanName,
+        flavor: displayFlavor,
         size: '6 oz',
-        price: Math.round(Number(price6)),
-        stock: Math.max(0, parseInt(stock6, 10) || 0),
-        initialStock: Math.max(0, parseInt(stock6, 10) || 0),
+        price: p6,
+        stock: s6,
+        initialStock: s6,
         accent: color,
-        order: maxOrder + 1,
-        custom: true,
-        updatedAt: now
-      });
-    }
-    if (Number(price12) > 0) {
-      const id12 = this.state.inventory.some((p) => p.id === `${baseSlug}-12`)
-        ? `${baseSlug}-12-${Date.now().toString(36).slice(-3)}`
-        : `${baseSlug}-12`;
-      newItems.push({
-        id: id12,
-        flavor: cleanName,
-        size: '12 oz',
-        price: Math.round(Number(price12)),
-        stock: Math.max(0, parseInt(stock12, 10) || 0),
-        initialStock: Math.max(0, parseInt(stock12, 10) || 0),
-        accent: color,
-        order: maxOrder + 2,
+        order: existingSameFlavor ? Number(existingSameFlavor.order || maxOrder) - 0.1 : maxOrder + 1,
         custom: true,
         updatedAt: now
       });
     }
 
-    if (newItems.length === 0) throw new Error('Indica al menos un precio válido (6 oz o 12 oz).');
+    if (include12) {
+      const p12 = Math.round(Number(price12 || 0));
+      if (p12 <= 0) throw new Error('Ingresa un precio válido para el tamaño 12 oz.');
+      const alreadyHas12 = this.state.inventory.some(
+        (p) => normalizeFlavorKey(p.flavor) === flavorKey && String(p.size || '').toLowerCase().replace(/\s+/g, '') === '12oz'
+      );
+      if (alreadyHas12) {
+        throw new Error(`El sabor "${displayFlavor}" ya tiene presentación de 12 oz.`);
+      }
+      const id12 = this.state.inventory.some((p) => p.id === `${baseSlug}-12`)
+        ? `${baseSlug}-12-${Date.now().toString(36).slice(-3)}`
+        : `${baseSlug}-12`;
+      const s12 = Math.max(0, parseInt(stock12, 10) || 0);
+      newItems.push({
+        id: id12,
+        flavor: displayFlavor,
+        size: '12 oz',
+        price: p12,
+        stock: s12,
+        initialStock: s12,
+        accent: color,
+        order: existingSameFlavor ? Number(existingSameFlavor.order || maxOrder) + 0.1 : maxOrder + 2,
+        custom: true,
+        updatedAt: now
+      });
+    }
 
     if (this.mode === 'firebase') {
       const { writeBatch, doc } = this.fb;
       const batch = writeBatch(this.firestore);
       newItems.forEach((it) => batch.set(doc(this.firestore, 'inventory', it.id), it));
+      batch.set(
+        doc(this.firestore, 'meta', 'config'),
+        { id: 'config', docType: 'config', inventorySeeded: true, updatedAt: now },
+        { merge: true }
+      );
       batch.commit().catch((err) => console.error('Add flavor error:', err));
       return newItems;
     }
@@ -537,6 +600,39 @@ export class DolceMoodDB {
     await idbPutMany(this.localDb, 'inventory', newItems);
     await this.reloadLocalState();
     return newItems;
+  }
+
+  async deleteProduct(productId) {
+    if (!productId) return;
+    if (this.mode === 'firebase') {
+      const { doc, deleteDoc } = this.fb;
+      deleteDoc(doc(this.firestore, 'inventory', productId)).catch((err) =>
+        console.error('Delete product error:', err)
+      );
+      return;
+    }
+
+    await idbDeleteMany(this.localDb, 'inventory', [productId]);
+    await this.reloadLocalState();
+  }
+
+  async deleteFlavor(flavorName) {
+    const key = normalizeFlavorKey(flavorName);
+    const matchingIds = this.state.inventory
+      .filter((p) => normalizeFlavorKey(p.flavor) === key)
+      .map((p) => p.id);
+    if (matchingIds.length === 0) return;
+
+    if (this.mode === 'firebase') {
+      const { writeBatch, doc } = this.fb;
+      const batch = writeBatch(this.firestore);
+      matchingIds.forEach((id) => batch.delete(doc(this.firestore, 'inventory', id)));
+      batch.commit().catch((err) => console.error('Delete flavor error:', err));
+      return;
+    }
+
+    await idbDeleteMany(this.localDb, 'inventory', matchingIds);
+    await this.reloadLocalState();
   }
 
   async resetInitialStock() {
@@ -551,6 +647,11 @@ export class DolceMoodDB {
           { merge: true }
         );
       });
+      batch.set(
+        doc(this.firestore, 'meta', 'config'),
+        { id: 'config', docType: 'config', inventorySeeded: true, updatedAt: now },
+        { merge: true }
+      );
       batch.commit().catch((err) => console.error('Reset stock error:', err));
       return;
     }
@@ -655,7 +756,7 @@ export class DolceMoodDB {
       return;
     }
 
-    await idbDelete(this.localDb, 'meta', groupId);
+    await idbDeleteMany(this.localDb, 'meta', [groupId]);
     if (this.state.config.activeGroupId === groupId) {
       await this.setActiveGroup(null);
     }
@@ -871,7 +972,7 @@ export class DolceMoodDB {
     const snap = this.getSnapshot();
     return {
       app: 'Dolce Mood PWA',
-      schemaVersion: 4,
+      schemaVersion: 5,
       exportedAt: new Date().toISOString(),
       mode: snap.mode,
       config: snap.config,
@@ -889,8 +990,8 @@ export class DolceMoodDB {
     const groups = Array.isArray(payload.groups) ? payload.groups : [];
     const inventory = Array.isArray(payload.inventory) ? payload.inventory : [];
     const safeCfg = payload.config
-      ? { id: 'config', docType: 'config', ...payload.config }
-      : { id: 'config', docType: 'config', activeGroupId: null, businessName: 'Dolce Mood' };
+      ? { id: 'config', docType: 'config', inventorySeeded: true, ...payload.config }
+      : { id: 'config', docType: 'config', activeGroupId: null, businessName: 'Dolce Mood', inventorySeeded: true };
 
     if (this.mode === 'firebase') {
       const { writeBatch, doc } = this.fb;

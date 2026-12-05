@@ -867,3 +867,101 @@ html, body {
   border: 2px dashed var(--ink);
   border-radius: 16px;
 }
+
+/* === v5: Sabores de 1 solo tamaño, tarjetas agrupadas en Stock y toggles de tamaño === */
+.flavor-sizes.single-size {
+  grid-template-columns: 1fr;
+}
+
+.stock-flavor-card {
+  background: var(--white);
+  border: 2.5px solid var(--ink);
+  border-radius: 17px;
+  box-shadow: var(--shadow-sm);
+  padding: 10px 11px;
+  margin-bottom: 10px;
+}
+.stock-flavor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1.5px dashed #CBD5E1;
+}
+.stock-variant-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+}
+.stock-variant-row + .stock-variant-row {
+  border-top: 1.5px solid #F3F4F6;
+  padding-top: 8px;
+  margin-top: 4px;
+}
+.btn-del-flavor {
+  background: #FEE2E2;
+  color: #991B1B;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  padding: 4px 9px;
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+.btn-del-flavor:active {
+  transform: scale(0.96);
+}
+.icon-del-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 2px solid var(--ink);
+  background: #FEE2E2;
+  color: #991B1B;
+  font-size: 0.95rem;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.icon-del-btn:active {
+  transform: scale(0.95);
+}
+
+.size-toggle-box {
+  background: var(--white);
+  border: 2px solid var(--ink);
+  border-radius: 15px;
+  padding: 10px 11px;
+  margin-bottom: 10px;
+}
+.size-toggle-box.disabled-box {
+  opacity: 0.55;
+  background: #F3F4F6;
+}
+.size-toggle-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-family: 'Fredoka', 'Nunito', sans-serif;
+  font-size: 0.95rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.size-toggle-head input {
+  width: 19px;
+  height: 19px;
+  accent-color: var(--purple);
+}
+.size-toggle-fields {
+  margin-top: 8px;
+}
+.size-toggle-fields .field-input {
+  margin-bottom: 0;
+}

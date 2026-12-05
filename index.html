@@ -134,12 +134,16 @@
       <!-- ==================== TAB 3: INVENTARIO / STOCK ==================== -->
       <section id="tab-stock" class="tab-panel hidden">
         <div class="section-pill">📦 Stock de Cuchareables</div>
-        <p style="font-size:0.8rem;font-weight:700;margin:0 0 10px;text-align:center;">
-          El stock se descuenta automáticamente en ventas de <strong>Feria</strong> y se sincroniza en vivo entre ambos iPhones.
+
+        <!-- Totales de stock en vivo: 6 oz, 12 oz y Total general -->
+        <div id="stockKpiGrid" class="kpi-grid"></div>
+
+        <p style="font-size:0.78rem;font-weight:700;margin:0 0 10px;text-align:center;color:#374151;">
+          Se descuenta automáticamente en ventas de <strong>Feria</strong> y se sincroniza en ambos iPhones.
         </p>
 
         <button id="btnOpenNewFlavorModal" type="button" class="btn btn-primary btn-full" style="margin-bottom:10px;">
-          + Agregar nuevo sabor
+          + Agregar nuevo sabor / tamaño
         </button>
 
         <div id="stockManagerList"></div>
@@ -364,32 +368,50 @@
   <div id="flavorModal" class="modal-backdrop center hidden" role="dialog" aria-modal="true">
     <div class="modal-sheet">
       <h2 class="modal-title">
-        <span>🍮 Nuevo sabor</span>
+        <span>🍮 Nuevo sabor / tamaño</span>
         <button id="btnCloseFlavorModal" type="button" class="btn btn-sm">✕</button>
       </h2>
       <form id="flavorForm">
         <div class="chip-group-label">Nombre del sabor</div>
         <input id="newFlavorName" type="text" class="field-input" placeholder="Ej: Oreo, Milo, Frutos Rojos..." maxlength="40" required />
-        <div class="two-col">
-          <div>
-            <div class="chip-group-label">Precio 6 oz</div>
-            <input id="newFlavorPrice6" type="number" min="0" step="500" value="7000" class="field-input" />
-          </div>
-          <div>
-            <div class="chip-group-label">Stock inicial 6 oz</div>
-            <input id="newFlavorStock6" type="number" min="0" value="5" class="field-input" />
+        <p style="font-size:0.75rem;font-weight:700;color:#4B5563;margin:-4px 0 10px;">
+          Activa solo los tamaños que quieras crear (puedes elegir solo 6 oz, solo 12 oz o ambos).
+        </p>
+
+        <div id="sizeBox6" class="size-toggle-box">
+          <label class="size-toggle-head" for="newFlavorInclude6">
+            <input id="newFlavorInclude6" type="checkbox" checked />
+            <span>🍮 Incluir tamaño 6 oz</span>
+          </label>
+          <div id="sizeFields6" class="size-toggle-fields two-col">
+            <div>
+              <div class="chip-group-label">Precio 6 oz</div>
+              <input id="newFlavorPrice6" type="number" min="500" step="500" value="7000" class="field-input" />
+            </div>
+            <div>
+              <div class="chip-group-label">Stock inicial 6 oz</div>
+              <input id="newFlavorStock6" type="number" min="0" value="5" class="field-input" />
+            </div>
           </div>
         </div>
-        <div class="two-col">
-          <div>
-            <div class="chip-group-label">Precio 12 oz</div>
-            <input id="newFlavorPrice12" type="number" min="0" step="500" value="12000" class="field-input" />
-          </div>
-          <div>
-            <div class="chip-group-label">Stock inicial 12 oz</div>
-            <input id="newFlavorStock12" type="number" min="0" value="2" class="field-input" />
+
+        <div id="sizeBox12" class="size-toggle-box">
+          <label class="size-toggle-head" for="newFlavorInclude12">
+            <input id="newFlavorInclude12" type="checkbox" checked />
+            <span>🍮 Incluir tamaño 12 oz</span>
+          </label>
+          <div id="sizeFields12" class="size-toggle-fields two-col">
+            <div>
+              <div class="chip-group-label">Precio 12 oz</div>
+              <input id="newFlavorPrice12" type="number" min="500" step="500" value="12000" class="field-input" />
+            </div>
+            <div>
+              <div class="chip-group-label">Stock inicial 12 oz</div>
+              <input id="newFlavorStock12" type="number" min="0" value="2" class="field-input" />
+            </div>
           </div>
         </div>
+
         <button type="submit" class="btn btn-primary btn-full">Guardar sabor</button>
       </form>
     </div>
