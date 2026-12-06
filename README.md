@@ -1,9 +1,8 @@
-# Dolce Mood v5 — Cuchareables (Ferias + Pedidos Pendientes + Stock Flexible)
+# Dolce Mood v6 — Cuchareables (Ícono Oficial + Ferias + Pedidos + Stock Flexible)
 
 PWA sincronizada en tiempo real entre dos iPhones con Firebase Firestore + caché offline en IndexedDB.
 
-## Novedades de la v5
-1. **Totales de stock en vivo por tamaño:** En la parte superior de **📦 Stock** verás el total actual de **6 oz**, **12 oz** y el **Stock Total General**.
-2. **Eliminar sabores o presentaciones individuales:** En **📦 Stock** puedes eliminar un tamaño específico (`🗑️`) o borrar el sabor completo sin afectar tu historial de ventas anteriores.
-3. **Crear sabores con 1 o 2 tamaños:** Al tocar **+ Agregar nuevo sabor / tamaño**, puedes activar solo `6 oz`, solo `12 oz` o ambos (y si luego quieres añadir el otro tamaño a un sabor existente, solo escribes el mismo nombre y activas el tamaño faltante).
-4. **Caché actualizada (`v5`):** Compatible con tus credenciales y reglas actuales de Firebase sin tocar nada en la consola.
+## Novedades de la v6
+1. **Nuevo ícono oficial para pantalla de inicio de iPhone:** Usa tu mascota oficial de Dolce Mood recortada y adaptada con el fondo en tonos azul cielo (`#38B6FF`), azul marino (`#082475`) y lavanda pastel (`#E0DBFF`) en `icons/apple-touch-icon.png`, `icon-192.png` e `icon-512.png`.
+2. **Mascota oficial en el encabezado:** La misma ilustración ahora aparece dentro de la barra superior de la app (`icons/mascot.png`).
+3. **Incluye todas las mejoras de la v5:** Totales de stock en vivo por 6 oz y 12 oz, creación de sabores de 1 o 2 tamaños, eliminación de sabores o presentaciones, ferias por grupo y pedidos pendientes.
